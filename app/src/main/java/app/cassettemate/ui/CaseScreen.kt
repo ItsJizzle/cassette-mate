@@ -94,7 +94,10 @@ private const val CASE_TILT = 28f
 private const val LID_ANGLE = -112f
 private val CASE_EASE = CubicBezierEasing(.2f, .8f, .2f, 1f)
 
-private class CaseData(val art: Bitmap?, val look: CassetteLook, val spine: SpineColours, val layout: app.cassettemate.cassette.LabelLayout)
+private class CaseData(
+    val art: Bitmap?, val look: CassetteLook, val spine: SpineColours, val layout: app.cassettemate.cassette.LabelLayout,
+    val scan: Bitmap?, val lettering: app.cassettemate.cassette.ArtistLettering?,
+)
 
 /**
  * The album's case: it slides out of the rack and turns to show its front. Upright, swipe sideways to turn it over
@@ -117,7 +120,9 @@ fun CaseScreen(
         value = withContext(Dispatchers.IO) {
             val art = AlbumArt.load(album, 1600).bitmap
             val layout = LabelMemory(ctx).get(album.key)
-            CaseData(art, CassetteLook.from(art, ownLabelText(album, 0), layout), Spines.load(album).colours, layout)
+            val lt = app.cassettemate.cassette.Lettering.load(ctx, album.artist)
+            val scan = AlbumArt.cassette(album, 1600)?.bitmap
+            CaseData(art, CassetteLook.from(art, ownLabelText(album, 0).lettered(lt), layout), Spines.load(album).colours, layout, scan, lt)
         }
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -146,7 +151,7 @@ private fun CaseStage(
     val deckS = remember(wPx, hPx) { Tape.fitScale(maxOf(wPx, hPx), minOf(wPx, hPx)) }
     val cr = remember(d, g) {
         CaseRenderer(album, d.art, d.look.pal, Triple(d.spine.bg, d.spine.acc, d.spine.fg), g, nowIndex,
-            CassetteRenderer(d.look, deckS, portrait))
+            CassetteRenderer(d.look, deckS, portrait), d.scan, d.lettering)
     }
     DisposableEffect(cr) { onDispose { cr.tape.release(); cr.release() } }
     val bgBlur = remember(d) { d.art?.let { Bitmap.createScaledBitmap(if (it.config == Bitmap.Config.HARDWARE) it.copy(Bitmap.Config.ARGB_8888, false) else it, 16, 16, true) } }
@@ -197,7 +202,7 @@ private fun CaseStage(
             launch { animate(uiAlpha, 0f, animationSpec = tween(250)) { v, _ -> uiAlpha = v } }
             if (ti != 0) {
                 val old = cr.tape
-                cr.tape = CassetteRenderer(CassetteLook.from(d.art, ownLabelText(album, ti), d.layout), deckS, portrait)
+                cr.tape = CassetteRenderer(CassetteLook.from(d.art, ownLabelText(album, ti).lettered(d.lettering), d.layout), deckS, portrait)
                 old.release()
             }
             // 1. the case turns hinge-away and tips back, as if held in your hand

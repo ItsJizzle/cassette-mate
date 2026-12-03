@@ -13,6 +13,11 @@ import app.cassettemate.cassette.analyse
 import app.cassettemate.cassette.ArtLook
 import app.cassettemate.cassette.contrast
 import app.cassettemate.cassette.derivePalette
+import app.cassettemate.cassette.ArtistLettering
+import app.cassettemate.cassette.Letterface
+import app.cassettemate.cassette.Lettering
+import app.cassettemate.hunt.Finds
+import app.cassettemate.hunt.HuntSettings
 import app.cassettemate.library.Album
 import app.cassettemate.library.AlbumArt
 
@@ -57,10 +62,11 @@ object Spines {
 
     /** A small cassette for the Tapes wall, [w] pixels wide, drawn with the same renderer as the player. Blocking. */
     fun tape(a: Album, w: Int): Bitmap {
-        val key = "${a.key}@$w"
+        val key = "${a.key}@$w@${Finds.changes.value}@${HuntSettings.changes.value}"
         tapes.get(key)?.let { return it }
         val art = AlbumArt.load(a, 640).bitmap
         val text = LabelText(a.tracks.first().title, a.artist, a.title, a.year?.toString() ?: "", 'A', 1, a.tracks.size, "Cassette Mate")
+            .lettered(Lettering.load(a.artist))
         val look = CassetteLook.from(art, text, LabelLayout.ART_SMART)
         val s = w / Tape.W
         val r = CassetteRenderer(look, s)
@@ -73,3 +79,7 @@ object Spines {
         return b
     }
 }
+
+/** The label's band name in the band's own logo or genre lettering (as it stood when [lt] was loaded). */
+fun LabelText.lettered(lt: ArtistLettering?): LabelText =
+    if (lt == null) this else copy(logo = lt.logo, artistFont = if (lt.face == Letterface.BARLOW) null else lt.typeface)

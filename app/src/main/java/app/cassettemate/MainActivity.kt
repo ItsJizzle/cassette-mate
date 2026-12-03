@@ -20,6 +20,9 @@ class MainActivity : ComponentActivity() {
             hide(WindowInsetsCompat.Type.systemBars())
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
+        app.cassettemate.cassette.Fonts.init(assets)
+        app.cassettemate.hunt.Finds.init(applicationContext)
+        app.cassettemate.cassette.Lettering.init(applicationContext)
         devOrientation()
         devPlayer()
         watcher = SessionWatcher(applicationContext)

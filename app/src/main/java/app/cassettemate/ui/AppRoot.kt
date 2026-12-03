@@ -92,11 +92,11 @@ import app.cassettemate.media.ViewerState
 import app.cassettemate.media.stateName
 import kotlinx.coroutines.delay
 
-private val Bg = Color(0xFF0E0F11)
-private val Panel = Color(0xFF1A1B1F)
-private val Ink = Color(0xFFF1F2F4)
-private val Dim = Color(0xFF9A9DA3)
-private val Accent = Color(0xFFF2C200)
+internal val Bg = Color(0xFF0E0F11)
+internal val Panel = Color(0xFF1A1B1F)
+internal val Ink = Color(0xFFF1F2F4)
+internal val Dim = Color(0xFF9A9DA3)
+internal val Accent = Color(0xFFF2C200)
 
 @Composable
 fun AppRoot(watcher: SessionWatcher) {
@@ -147,6 +147,7 @@ fun AppRoot(watcher: SessionWatcher) {
                     LibraryScreen(
                         library, libStatus, state.active, state.active?.art,
                         onPlay = { a -> OwnPlayer.playAlbum(ctx, a); libOpen = false },
+                        onPlaylist = { pl -> OwnPlayer.playPlaylist(ctx, pl, library); libOpen = false },
                         onOpen = { a, r -> case = a to r },
                         onClose = { libOpen = false },
                         onAllow = { askMusic.launch(Permissions.music) },
@@ -167,19 +168,22 @@ fun AppRoot(watcher: SessionWatcher) {
             return@MaterialTheme
         }
         Column(Modifier.fillMaxSize().background(Bg).safeDrawingPadding().padding(16.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            // scrolls sideways when the tabs don't all fit (a squeezed button would wrap letter by letter and grow tall)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("CASSETTE MATE", color = Accent, fontWeight = FontWeight.Black, fontSize = 18.sp, letterSpacing = 3.sp)
                 Spacer(Modifier.width(12.dp))
                 TabButton("Player", tab == 0) { tab = 0 }
                 TabButton("Viewer", tab == 1) { tab = 1 }
+                TabButton("Artwork", tab == 3) { tab = 3 }
                 TabButton("Diagnostics", tab == 2) { tab = 2 }
-                Spacer(Modifier.weight(1f))
+                Spacer(Modifier.width(12.dp))
                 ScreenOnButton()
             }
             Spacer(Modifier.height(12.dp))
             when (tab) {
                 0 -> WelcomeScreen(onMusic = { askMusic.launch(Permissions.music) })
                 1 -> if (state.access) ViewerScreen(state, watcher) else AccessScreen()
+                3 -> SettingsScreen(library)
                 else -> DiagnosticsScreen(state, watcher, library)
             }
         }
@@ -219,11 +223,11 @@ private fun WelcomeScreen(onMusic: () -> Unit) {
 }
 
 @Composable
-private fun TabButton(label: String, on: Boolean, onClick: () -> Unit) {
+internal fun TabButton(label: String, on: Boolean, onClick: () -> Unit) {
     Box(
         Modifier.clip(RoundedCornerShape(10.dp)).background(if (on) Accent else Panel)
             .clickable(onClick = onClick).padding(horizontal = 18.dp, vertical = 12.dp)
-    ) { Text(label, color = if (on) Color.Black else Ink, fontWeight = FontWeight.Bold, fontSize = 16.sp) }
+    ) { Text(label, color = if (on) Color.Black else Ink, fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 1, softWrap = false) }
 }
 
 /* ---------- step-by-step: let the app see other players ---------- */
@@ -361,7 +365,7 @@ private fun KeyButton(g: Glyph, onClick: () -> Unit) {
 }
 
 @Composable
-private fun BigButton(label: String, onClick: () -> Unit) {
+internal fun BigButton(label: String, onClick: () -> Unit) {
     Button(onClick = onClick, Modifier.height(56.dp), colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color.Black)) {
         Text(label, fontSize = 17.sp, fontWeight = FontWeight.Bold)
     }

@@ -15,6 +15,7 @@ data class Track(
     val no: Int,               // track number, 0 when not tagged
     val durationMs: Long,
     val mime: String?,
+    val genre: String? = null,  // the genre tag (Android 11+ reads it into the media index)
 ) {
     val folder: String get() = path.substringBeforeLast('/', "")
     val fileName: String get() = path.substringAfterLast('/')
@@ -30,6 +31,8 @@ data class Album(
 ) {
     val durationMs: Long get() = tracks.sumOf { it.durationMs }
     val discs: Int get() = tracks.maxOfOrNull { it.disc } ?: 1
+    /** The genre most of its tracks are tagged with. */
+    val genre: String? get() = tracks.mapNotNull { it.genre?.trim()?.takeIf { g -> g.isNotEmpty() } }.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key
 }
 
 data class Artist(val name: String, val albums: List<Album>)

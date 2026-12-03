@@ -5,6 +5,9 @@ import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.util.Log
 import android.util.LruCache
+import app.cassettemate.hunt.Finds
+import app.cassettemate.hunt.Kind
+import app.cassettemate.hunt.artistKey
 import java.io.File
 
 /**
@@ -12,7 +15,7 @@ import java.io.File
  * the picture embedded in the first track. Decoded no bigger than asked, and kept in memory for reuse.
  */
 object AlbumArt {
-    enum class Source { FOLDER, EMBEDDED, NONE }
+    enum class Source { FOLDER, EMBEDDED, ONLINE, NONE }
     data class Art(val bitmap: Bitmap?, val source: Source, val file: String?)
 
     private val NAMES = listOf("cover", "folder", "front", "album", "albumart", "cassette")
@@ -42,6 +45,7 @@ object AlbumArt {
             val art = folderPictures(album.folder).firstNotNullOfOrNull { f ->
                 decodeFile(f.path, maxPx)?.let { Art(it, Source.FOLDER, f.name) }
             } ?: album.tracks.firstOrNull()?.let { t -> embedded(t.path, maxPx)?.let { Art(it, Source.EMBEDDED, t.fileName) } }
+            ?: Finds.find(Kind.COVER, album.key)?.let { f -> decodeFile(f.file!!, maxPx)?.let { Art(it, Source.ONLINE, f.source) } }
             ?: Art(null, Source.NONE, null)
             // a picture that failed to read is tried again next time instead of being remembered as missing
             if (art.bitmap != null || !failed) cache.put(key, art)
@@ -57,14 +61,40 @@ object AlbumArt {
         return null
     }
 
-    /** A picture for the Artists tab: artist.jpg (or similar) in the folder above their albums, else their latest album's art. Blocking. */
-    fun artist(ar: Artist, maxPx: Int): Bitmap? {
-        val parents = ar.albums.map { File(it.folder).parent }.distinct()
-        for (dir in parents.filterNotNull()) {
-            val f = folderPictures(dir, listOf("artist", "band", "photo", "folder")).firstOrNull() ?: continue
-            synchronized(decoding) { decodeFile(f.path, maxPx) }?.let { return it }
+    /** The user's own picture of the artist: artist.jpg (or similar) in the folder above their albums. */
+    fun artistPicture(ar: Artist): File? = ar.albums.mapNotNull { File(it.folder).parent }.distinct().firstNotNullOfOrNull { dir ->
+        folderPictures(dir, listOf("artist", "band", "photo", "folder")).firstOrNull()
+    }
+
+    /**
+     * A picture for the Artists tab: their own picture, else a photo found online, else their latest album's art.
+     * Blocking. The second value says where it came from.
+     */
+    fun artist(ar: Artist, maxPx: Int): Bitmap? = artistWithSource(ar, maxPx).first
+
+    fun artistWithSource(ar: Artist, maxPx: Int): Pair<Bitmap?, String> {
+        artistPicture(ar)?.let { f -> synchronized(decoding) { decodeFile(f.path, maxPx) }?.let { return it to "folder: ${f.name}" } }
+        Finds.find(Kind.PHOTO, artistKey(ar.name))?.let { f ->
+            synchronized(decoding) { decodeFile(f.file!!, maxPx) }?.let { return it to "online: ${f.source}" }
         }
-        return ar.albums.lastOrNull()?.let { load(it, maxPx).bitmap }
+        return (ar.albums.lastOrNull()?.let { load(it, maxPx).bitmap }) to "album art"
+    }
+
+    /**
+     * The album's cassette front: cassette.jpg in its folder (the user's own, or one the app added), else a scan found
+     * online. Null when there's none, and the case shows a made-up insert instead. Blocking.
+     */
+    fun cassette(album: Album, maxPx: Int): Art? {
+        val key = "${album.key}#cassette@$maxPx@${Finds.changes.value}"
+        cache.get(key)?.let { return it.takeIf { a -> a.bitmap != null } }
+        val local = listOf("cassette.jpg", "cassette.jpeg", "cassette.png", "cassette.webp").map { File(album.folder, it) }
+            .firstOrNull { it.exists() && !Finds.isIgnored(it.path) }
+        val art = synchronized(decoding) {
+            local?.let { f -> decodeFile(f.path, maxPx)?.let { Art(it, Source.FOLDER, f.name) } }
+                ?: Finds.find(Kind.CASSETTE, album.key)?.let { f -> decodeFile(f.file!!, maxPx)?.let { Art(it, Source.ONLINE, f.source) } }
+        } ?: Art(null, Source.NONE, null)
+        cache.put(key, art)
+        return art.takeIf { it.bitmap != null }
     }
 
     private fun embedded(path: String, maxPx: Int): Bitmap? = try {

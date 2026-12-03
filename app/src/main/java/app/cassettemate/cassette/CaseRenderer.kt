@@ -16,6 +16,7 @@ import android.text.StaticLayout
 import android.text.TextPaint
 import android.text.TextUtils
 import app.cassettemate.library.Album
+import kotlin.math.max
 import kotlin.math.min
 
 /** Where the case sits and how big it is, in screen pixels (the mock-up's numbers × its scale). */
@@ -70,6 +71,8 @@ class CaseRenderer(
     val g: CaseGeom,
     private val now: Int,                          // the track playing from this album, or -1
     tape: CassetteRenderer,
+    private val scan: Bitmap? = null,                 // a real cassette front (J-card) scan, shown instead of the made-up insert
+    private val lettering: ArtistLettering? = null,   // the band's logo or genre lettering
 ) {
     var tape: CassetteRenderer = tape
     private val u = g.u
@@ -196,10 +199,46 @@ class CaseRenderer(
         c.drawRoundRect(x, h - 66 * u, x + 10 * u, h - 40 * u, 3 * u, 3 * u, paint)
     }
 
+    /**
+     * The band's name at ([x], [baseline]): their logo tinted [color] if there is one (as tall as the text would be,
+     * narrowed to [maxW]), else the name in their lettering, shrunk from [size] to fit (not below [minSize]).
+     */
+    private fun letter(c: Canvas, x: Float, baseline: Float, maxW: Float, size: Float, minSize: Float, color: Int, align: Paint.Align) {
+        val logo = lettering?.logo?.takeIf { !it.isRecycled }
+        if (logo != null) {
+            var lh = size * 1.15f
+            var lw = lh * logo.width / logo.height
+            if (lw > maxW) { lw = maxW; lh = lw * logo.height / logo.width }
+            val left = when (align) { Paint.Align.CENTER -> x - lw / 2; Paint.Align.RIGHT -> x - lw; else -> x }
+            val top = baseline - size * .36f - lh / 2
+            paint.reset(); paint.isAntiAlias = true; paint.isFilterBitmap = true
+            paint.colorFilter = android.graphics.PorterDuffColorFilter(color, android.graphics.PorterDuff.Mode.SRC_IN)
+            c.drawBitmap(logo, null, RectF(left, top, left + lw, top + lh), paint)
+            paint.colorFilter = null
+            return
+        }
+        pen()
+        text.typeface = lettering?.takeIf { it.face != Letterface.BARLOW }?.typeface ?: Fonts.cond(800)
+        text.color = color; text.textAlign = align; text.textSize = size
+        while (text.measureText(album.artist) > maxW && text.textSize > minSize) text.textSize -= u
+        c.drawText(album.artist, x, baseline, text)
+    }
+
     /** The front: the insert (the art uncropped, then the artist and album on a colour-matched card) behind clear plastic. */
     private fun front(c: Canvas, w: Float, h: Float) {
         plastic(c, w, h, false)
         val card = RectF(11 * u, 11 * u, w - 13 * u, h - 11 * u)
+        scan?.takeIf { !it.isRecycled }?.let { sc ->
+            // the real insert: filled edge to edge (scans differ a little in shape, so a sliver may be trimmed)
+            val k = max(card.width() / sc.width, card.height() / sc.height)
+            val sw = card.width() / k; val sh = card.height() / k
+            val src = Rect(((sc.width - sw) / 2).toInt(), ((sc.height - sh) / 2).toInt(), ((sc.width + sw) / 2).toInt(), ((sc.height + sh) / 2).toInt())
+            paint.reset(); paint.isFilterBitmap = true
+            c.drawBitmap(sc, src, card, paint)
+            gloss(c, w, h, false)
+            nubs(c, w, h, false)
+            return
+        }
         paint.reset(); paint.color = pal.labelBg.argb()
         c.drawRect(card, paint)
         val a = art
@@ -216,12 +255,9 @@ class CaseRenderer(
         // the band: the artist large, the album small and spaced out
         val mid = (artBottom + card.bottom) / 2
         pen()
-        text.typeface = Fonts.cond(800); text.color = pal.acc.argb(); text.textAlign = Paint.Align.CENTER
-        text.textSize = w * .11f
-        while (text.measureText(album.artist) > card.width() - 32 * u && text.textSize > 12 * u) text.textSize -= u
-        if (a == null) {
-            c.drawText(album.artist, card.centerX(), card.centerY() - text.textSize * .2f, text)
-        } else c.drawText(album.artist, card.centerX(), mid - 4 * u, text)
+        val by = if (a == null) card.centerY() - w * .11f * .2f else mid - 4 * u
+        letter(c, card.centerX(), by, card.width() - 32 * u, w * .11f, 12 * u, pal.acc.argb(), Paint.Align.CENTER)
+        pen(); text.textAlign = Paint.Align.CENTER
         text.typeface = Fonts.cond(600); text.color = pal.fg.argb(); text.textSize = w * .055f; text.letterSpacing = .14f
         val alb = album.title.uppercase()
         while (text.measureText(alb) > card.width() - 32 * u && text.textSize > 10 * u) text.textSize -= u * .5f
@@ -323,11 +359,9 @@ class CaseRenderer(
             c.drawBitmap(a, src, RectF(0f, 0f, aw, sh), paint)
         }
         val tx = sh * 1.15f + 16 * u
-        pen(); text.typeface = Fonts.cond(800); text.color = spine.second
-        text.textSize = sh * .33f
         val room = sw - tx - sh * .6f
-        while (text.measureText(album.artist) > room && text.textSize > 8 * u) text.textSize -= u
-        c.drawText(album.artist, tx, sh * .48f, text)
+        letter(c, tx, sh * .48f, room, sh * .33f, 8 * u, spine.second, Paint.Align.LEFT)
+        pen()
         text.typeface = Fonts.cond(600); text.color = spine.third; text.textSize = sh * .19f; text.letterSpacing = .08f
         c.save(); c.clipRect(tx, 0f, tx + room, sh)
         c.drawText(album.title.uppercase(), tx, sh * .78f, text)

@@ -13,6 +13,7 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import app.cassettemate.MainActivity
 import app.cassettemate.library.LibraryStore
+import app.cassettemate.library.Playlists
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -22,6 +23,7 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -67,6 +69,16 @@ class PlaybackService : MediaSessionService() {
         scope.launch {
             val store = LibraryStore.get(this@PlaybackService)
             val lib = withTimeoutOrNull(5000) { store.library.first { !it.isEmpty } } ?: return@launch
+            // a playlist that's still there and still has that track comes back as the playlist; otherwise the track's album
+            val pl = r.playlist?.let { f -> withContext(Dispatchers.IO) { Playlists.load(this@PlaybackService, lib).firstOrNull { it.file == f } } }
+            val plItems = pl?.toMediaItems(lib)?.takeIf { r.queueIndex in it.indices }
+            if (plItems != null) {
+                if (player.mediaItemCount > 0) return@launch
+                Resume.playlist = pl.file
+                player.setMediaItems(plItems, r.queueIndex, r.positionMs)
+                player.prepare()
+                return@launch
+            }
             val album = lib.album(r.albumKey) ?: return@launch
             if (player.mediaItemCount > 0) return@launch   // something was started meanwhile
             player.setMediaItems(album.toMediaItems(), r.index.coerceIn(0, album.tracks.size - 1), r.positionMs)

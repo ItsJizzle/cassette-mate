@@ -1,6 +1,9 @@
 package app.cassettemate.cassette
 
 import android.graphics.Bitmap
+import android.graphics.BlurMaskFilter
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Rect
@@ -34,6 +37,10 @@ data class LabelText(
     val trackNo: Int = 0,
     val trackCount: Int = 0,
     val via: String? = null,
+    /** The band's logo (white on clear; drawn in the label's colour), if one was found. */
+    val logo: Bitmap? = null,
+    /** The font for the band name when there's no logo: picked by genre, or chosen by hand. */
+    val artistFont: Typeface? = null,
 ) {
     val no get() = if (trackNo > 0) trackNo.toString().padStart(2, '0') else ""
     /** "2003  ·  via Namida" */
@@ -41,14 +48,29 @@ data class LabelText(
 }
 
 /**
- * Typefaces. For now these are Android's own (condensed sans, a casual hand, a typewriter);
- * the mock-up's Barlow Condensed, Permanent Marker and Special Elite can be bundled to replace them.
+ * Typefaces: the bundled Barlow Condensed (as in the mock-up), Permanent Marker and Special Elite, once [init] has
+ * been given the app's assets; Android's own condensed sans, casual hand and typewriter until then (and in tests).
  */
 object Fonts {
     private val condensed: Typeface = Typeface.create("sans-serif-condensed", Typeface.NORMAL)
-    fun cond(weight: Int): Typeface = Typeface.create(condensed, weight, false)
-    val marker: Typeface = Typeface.create("casual", Typeface.NORMAL)
-    val typewriter: Typeface = Typeface.create("serif-monospace", Typeface.NORMAL)
+    private var barlow: Array<Typeface>? = null   // semibold, bold, extrabold
+    private var markerTf: Typeface? = null
+    private var typewriterTf: Typeface? = null
+
+    fun init(assets: android.content.res.AssetManager) {
+        if (barlow != null) return
+        runCatching {
+            barlow = arrayOf("SemiBold", "Bold", "ExtraBold").map { Typeface.createFromAsset(assets, "fonts/BarlowCondensed-$it.ttf") }.toTypedArray()
+            markerTf = Typeface.createFromAsset(assets, "fonts/PermanentMarker-Regular.ttf")
+            typewriterTf = Typeface.createFromAsset(assets, "fonts/SpecialElite-Regular.ttf")
+            GenreFonts.init(assets)
+        }
+    }
+
+    fun cond(weight: Int): Typeface = barlow?.let { b -> when { weight <= 600 -> b[0]; weight <= 700 -> b[1]; else -> b[2] } }
+        ?: Typeface.create(condensed, weight, false)
+    val marker: Typeface get() = markerTf ?: Typeface.create("casual", Typeface.NORMAL)
+    val typewriter: Typeface get() = typewriterTf ?: Typeface.create("serif-monospace", Typeface.NORMAL)
 }
 
 enum class Anchor { START, MIDDLE, END }
@@ -148,10 +170,25 @@ class LabelPainter(
         c.drawText(str, x, y, p)
     }
 
-    /** The band name. (Phase 5 swaps in a real logo when one has been fetched.) */
+    /** The band name: their logo (in the label's colour) when there is one, otherwise lettering in their genre's font. */
     private fun lettering(bx0: Float, bx1: Float, yTop: Float, h: Float, fill: Int, anchor: Anchor = Anchor.MIDDLE, shadow: Boolean = false, tf: Typeface = albumFont) {
+        val logo = t.logo?.takeIf { !it.isRecycled }
+        if (logo != null) {
+            // a little taller than the lettering would be, since logos carry their own air
+            val boxH = h * 1.25f; val top = yTop - h * .12f
+            val k = minOf(boxH / logo.height, (bx1 - bx0) / logo.width)
+            val w = logo.width * k; val hh = logo.height * k
+            val left = when (anchor) { Anchor.MIDDLE -> (bx0 + bx1 - w) / 2; Anchor.END -> bx1 - w; Anchor.START -> bx0 }
+            val dst = RectF(left, top + (boxH - hh) / 2, left + w, top + (boxH + hh) / 2)
+            if (shadow) {
+                val sh = Paint(bmp).apply { colorFilter = PorterDuffColorFilter(black(.8f), PorterDuff.Mode.SRC_IN); maskFilter = BlurMaskFilter(.6f, BlurMaskFilter.Blur.NORMAL) }
+                c.drawBitmap(logo, null, RectF(dst.left, dst.top + .25f, dst.right, dst.bottom + .25f), sh)
+            }
+            c.drawBitmap(logo, null, dst, Paint(bmp).apply { colorFilter = PorterDuffColorFilter(fill, PorterDuff.Mode.SRC_IN) })
+            return
+        }
         val x = when (anchor) { Anchor.MIDDLE -> (bx0 + bx1) / 2; Anchor.END -> bx1; Anchor.START -> bx0 }
-        text(t.artist, x, yTop + h * .8f, h * .92f, bx0, bx1, fill, tf, anchor, min = h * .55f, shadow = shadow)
+        text(t.artist, x, yTop + h * .8f, h * .92f, bx0, bx1, fill, t.artistFont ?: tf, anchor, min = h * .55f, shadow = shadow)
     }
 
     private val bmp = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)

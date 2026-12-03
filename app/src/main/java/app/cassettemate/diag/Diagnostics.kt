@@ -75,6 +75,23 @@ object Diagnostics {
         val formats = library.albums.flatMap { it.tracks }.groupingBy { it.mime ?: "?" }.eachCount()
         if (formats.isNotEmpty()) kv("Formats", formats.entries.sortedByDescending { it.value }.joinToString { "${it.key} × ${it.value}" })
 
+        section("Artwork")
+        app.cassettemate.hunt.Finds.init(ctx)
+        val hs = app.cassettemate.hunt.HuntSettings
+        kv("Online lookups", if (hs.online(ctx)) "on" else "off")
+        kv("Discogs token", if (hs.discogs(ctx).isNullOrBlank()) "not set" else "set")
+        kv("Saving into music folders", hs.tree(ctx)?.let { "allowed for ${app.cassettemate.hunt.Saver.rootPath(it) ?: it}" } ?: "not allowed (finds are kept in the app only)")
+        val hp = app.cassettemate.hunt.Hunter.progress.value
+        kv("Last look", when {
+            hp.running -> "running, ${hp.done} of ${hp.total}"
+            hp.finished > 0 -> java.text.DateFormat.getDateTimeInstance().format(java.util.Date(hp.finished)) + (hp.note.takeIf { it.isNotEmpty() }?.let { ", $it" } ?: "")
+            else -> "not yet this session"
+        })
+        val finds = app.cassettemate.hunt.Finds.all().filter { it.found }
+        if (finds.isEmpty()) line("  Nothing found online yet.")
+        else kv("Found", finds.groupingBy { it.kind.label }.eachCount().entries.joinToString { "${it.value} ${it.key.lowercase()}" } +
+            ", ${finds.count { it.saved != null }} saved into music folders")
+
         section("Own player")
         val hit = act?.takeIf { it.own }?.mediaId?.toLongOrNull()?.let { library.find(it) }
         if (hit == null) line("  Not playing an album of its own right now.")
@@ -89,8 +106,13 @@ object Diagnostics {
             kv("Art", when (art.source) {
                 AlbumArt.Source.FOLDER -> "folder picture ${art.file} (${art.bitmap?.width} × ${art.bitmap?.height} px as shown)"
                 AlbumArt.Source.EMBEDDED -> "embedded in ${art.file} (${art.bitmap?.width} × ${art.bitmap?.height} px as shown)"
+                AlbumArt.Source.ONLINE -> "found online, ${art.file}"
                 AlbumArt.Source.NONE -> "none: no cover picture in the folder and none in the file"
             })
+            val tape = AlbumArt.cassette(album, 1600)
+            kv("Cassette front", tape?.let { "${if (it.source == AlbumArt.Source.FOLDER) "folder picture" else "found online,"} ${it.file}" } ?: "none, so the insert is drawn")
+            val lt = app.cassettemate.cassette.Lettering.load(ctx, album.artist)
+            kv("Band name", lt.logoSource?.let { "logo, $it" } ?: "lettered in ${lt.face.label} (${lt.faceWhy})")
         }
         if (audio.fileMime != null) {
             kv("File format", listOfNotNull(

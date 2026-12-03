@@ -39,6 +39,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.collectAsState
+import app.cassettemate.cassette.Lettering
+import app.cassettemate.hunt.Finds
+import app.cassettemate.hunt.HuntSettings
 import app.cassettemate.library.Album
 import app.cassettemate.library.AlbumArt
 import app.cassettemate.library.Library
@@ -166,7 +170,14 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
     val onCaseNow = rememberUpdatedState(onCase)
     val albumKey = ownAlbum?.key ?: "${info?.albumArtist ?: info?.artist}|${info?.album}"
     var layout by remember(albumKey) { mutableStateOf(memory.get(albumKey)) }
-    val text = if (ownHit != null) ownLabelText(ownHit.first, ownHit.second) else labelText(info)
+    val text0 = if (ownHit != null) ownLabelText(ownHit.first, ownHit.second) else labelText(info)
+    // the band's own logo, or lettering to suit their genre (found in the background; the plain label until then)
+    val hsN by HuntSettings.changes.collectAsState()
+    val fcN by Finds.changes.collectAsState()
+    val lettering by produceState(Lettering.cached(text0.artist), text0.artist, hsN, fcN) {
+        value = if (info == null) null else withContext(Dispatchers.IO) { Lettering.load(ctx, text0.artist) }
+    }
+    val text = text0.lettered(lettering)
     val libArt by produceState<AlbumArt.Art?>(null, ownAlbum?.key) {
         value = ownAlbum?.let { a -> withContext(Dispatchers.IO) { AlbumArt.load(a, 1600) } }
     }

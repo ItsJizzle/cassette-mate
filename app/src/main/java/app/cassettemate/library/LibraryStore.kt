@@ -1,6 +1,7 @@
 package app.cassettemate.library
 
 import android.content.Context
+import app.cassettemate.hunt.Hunter
 import android.database.ContentObserver
 import android.media.MediaMetadataRetriever
 import android.os.Build
@@ -52,6 +53,8 @@ class LibraryStore private constructor(private val app: Context) {
             Log.i(TAG, "scanned ${lib.albums.size} albums, ${lib.albums.sumOf { it.tracks.size }} tracks in ${System.currentTimeMillis() - t0} ms")
             if (lib != _library.value) { _library.value = lib; save(lib) }
             _status.value = Status.READY
+            // look up whatever's missing (new music included); quietly does nothing when lookups are off
+            Hunter.kick(app)
         }
     }
 
@@ -76,7 +79,7 @@ class LibraryStore private constructor(private val app: Context) {
             add(MediaStore.Audio.Media._ID); add(MediaStore.Audio.Media.DATA); add(MediaStore.Audio.Media.TITLE)
             add(MediaStore.Audio.Media.ARTIST); add(MediaStore.Audio.Media.ALBUM); add("album_artist")
             add(MediaStore.Audio.Media.TRACK); add(MediaStore.Audio.Media.DURATION); add(MediaStore.Audio.Media.MIME_TYPE)
-            if (q30) { add(MediaStore.Audio.Media.CD_TRACK_NUMBER); add(MediaStore.Audio.Media.DISC_NUMBER) }
+            if (q30) { add(MediaStore.Audio.Media.CD_TRACK_NUMBER); add(MediaStore.Audio.Media.DISC_NUMBER); add(MediaStore.Audio.Media.GENRE) }
         }.toTypedArray()
         val tracks = ArrayList<Track>()
         app.contentResolver.query(
@@ -101,6 +104,7 @@ class LibraryStore private constructor(private val app: Context) {
                     disc = disc, no = no,
                     durationMs = s(MediaStore.Audio.Media.DURATION)?.toLongOrNull() ?: 0L,
                     mime = s(MediaStore.Audio.Media.MIME_TYPE),
+                    genre = if (q30) s(MediaStore.Audio.Media.GENRE) else null,
                 )
             }
         }
@@ -134,7 +138,7 @@ class LibraryStore private constructor(private val app: Context) {
                         a.tracks.forEach { t ->
                             put(JSONObject().put("id", t.id).put("path", t.path).put("title", t.title).put("artist", t.artist ?: "")
                                 .put("album", t.album ?: "").put("albumArtist", t.albumArtist ?: "").put("disc", t.disc).put("no", t.no)
-                                .put("dur", t.durationMs).put("mime", t.mime ?: ""))
+                                .put("dur", t.durationMs).put("mime", t.mime ?: "").put("genre", t.genre ?: ""))
                         }
                     }))
             }
@@ -151,7 +155,7 @@ class LibraryStore private constructor(private val app: Context) {
                     (0 until ts.length()).map { j ->
                         val t = ts.getJSONObject(j)
                         Track(t.getLong("id"), t.getString("path"), t.getString("title"), t.str("artist"), t.str("album"), t.str("albumArtist"),
-                            t.getInt("disc"), t.getInt("no"), t.getLong("dur"), t.str("mime"))
+                            t.getInt("disc"), t.getInt("no"), t.getLong("dur"), t.str("mime"), t.str("genre"))
                     })
             })
         }

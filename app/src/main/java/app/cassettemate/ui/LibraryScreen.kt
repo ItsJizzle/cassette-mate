@@ -1,5 +1,12 @@
 package app.cassettemate.ui
 
+import app.cassettemate.library.Playlist
+import app.cassettemate.library.Playlists
+import app.cassettemate.cassette.GenreFonts
+import app.cassettemate.cassette.Letterface
+import app.cassettemate.cassette.Lettering
+import app.cassettemate.hunt.Finds
+import app.cassettemate.hunt.HuntSettings
 import android.content.Context
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
@@ -68,6 +75,8 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
@@ -165,6 +174,7 @@ fun LibraryScreen(
     nowPlaying: SessionInfo?,
     nowArt: Bitmap?,
     onPlay: (Album) -> Unit,
+    onPlaylist: (Playlist) -> Unit,
     onOpen: (Album, androidx.compose.ui.geometry.Rect) -> Unit,
     onClose: () -> Unit,
     onAllow: () -> Unit,
@@ -178,6 +188,10 @@ fun LibraryScreen(
     val grid = rememberLazyGridState()
     BackHandler { if (artistFilter != null) artistFilter = null else onClose() }
     LaunchedEffect(tab, artistFilter) { grid.scrollToItem(0) }
+    // the playlists are read when their tab is opened (and again when the library changes)
+    val playlists by produceState<List<Playlist>?>(null, library, tab) {
+        if (tab == LibTab.PLAYLISTS && !library.isEmpty) value = withContext(Dispatchers.IO) { Playlists.load(ctx, library) }
+    }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(st.screen)) {
         val density = LocalDensity.current
@@ -227,7 +241,7 @@ fun LibraryScreen(
                     library.isEmpty -> Empty.NOTHING
                     else -> null
                 }
-                if (empty != null && tab != LibTab.PLAYLISTS) EmptyState(empty, st, u, onAllow)
+                if (empty != null) EmptyState(empty, st, u, onAllow)
                 else when (tab) {
                     LibTab.ALBUMS -> {
                         val list = artistFilter?.let { n -> library.albums.filter { it.artist.equals(n, true) } } ?: library.albums
@@ -251,7 +265,17 @@ fun LibraryScreen(
                             ArtistCell(ar, st, u) { artistFilter = ar.name; tab = LibTab.ALBUMS }
                         }
                     }
-                    LibTab.PLAYLISTS -> EmptyState(Empty.PLAYLISTS, st, u, onAllow)
+                    LibTab.PLAYLISTS -> {
+                        val pls = playlists
+                        if (pls.isNullOrEmpty()) EmptyState(if (pls == null) Empty.LOADING_PLAYLISTS else Empty.PLAYLISTS, st, u, onAllow)
+                        else LazyVerticalGrid(
+                            GridCells.Fixed(if (portrait) 1 else 2), state = grid, modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(start = d(pad), end = d(pad), top = d(16 * u), bottom = d(30 * u)),
+                            horizontalArrangement = Arrangement.spacedBy(d(26 * u)),
+                        ) {
+                            items(pls, key = { it.file }) { pl -> Slot(st, rowH, u) { MixtapeSpine(pl, rowH, u) { onPlaylist(pl) } } }
+                        }
+                    }
                     LibTab.TAPES -> LazyVerticalGrid(
                         GridCells.Fixed(if (portrait) 2 else 3), state = grid, modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(start = d(pad + 6 * u), end = d(pad + 6 * u), top = d(20 * u), bottom = d(30 * u)),
@@ -360,6 +384,10 @@ private fun Spine(a: Album, rowH: Float, u: Float, onClick: (androidx.compose.ui
     fun d(px: Float) = with(density) { px.toDp() }
     fun sp(px: Float): TextUnit = with(density) { px.toSp() }
     val data by produceState(Spines.cached(a), a.key) { if (value == null) value = withContext(Dispatchers.IO) { Spines.load(a) } }
+    val ctx = LocalContext.current
+    val hsN by HuntSettings.changes.collectAsState()
+    val fcN by Finds.changes.collectAsState()
+    val lettering by produceState(Lettering.cached(a.artist), a.artist, hsN, fcN) { value = withContext(Dispatchers.IO) { Lettering.load(ctx, a.artist) } }
     val col = data?.colours
     val bg = Color(col?.bg ?: 0xFF2C2C30.toInt())
     val fg = Color(col?.fg ?: 0xFFE6E6E6.toInt())
@@ -384,7 +412,17 @@ private fun Spine(a: Album, rowH: Float, u: Float, onClick: (androidx.compose.ui
             data?.art?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
         }
         Column(Modifier.weight(1f).fillMaxHeight().padding(horizontal = d(16 * u)), verticalArrangement = Arrangement.spacedBy(d(2 * u), Alignment.CenterVertically)) {
-            FitText(a.artist, sp(rowH * .33f), sp(14 * u), TextStyle(color = acc, fontFamily = ArtistFont, fontWeight = FontWeight.Bold).tight(1.1f))
+            val lt = lettering
+            if (lt?.logo != null) {
+                Image(
+                    lt.logo.asImageBitmap(), a.artist, Modifier.fillMaxWidth().height(d(rowH * .38f)), contentScale = ContentScale.Fit,
+                    alignment = Alignment.CenterStart, colorFilter = ColorFilter.tint(acc),
+                )
+            } else if (lt != null && lt.face != Letterface.BARLOW) {
+                FitText(a.artist, sp(rowH * .33f), sp(14 * u), TextStyle(color = acc, fontFamily = letterFamily(lt.face)).tight(1.1f))
+            } else {
+                FitText(a.artist, sp(rowH * .33f), sp(14 * u), TextStyle(color = acc, fontFamily = ArtistFont, fontWeight = FontWeight.Bold).tight(1.1f))
+            }
             Text(
                 a.title.uppercase(), color = fg.copy(alpha = .92f), fontFamily = CondFont, fontWeight = FontWeight.SemiBold,
                 fontSize = sp(rowH * .19f), letterSpacing = .08.em, maxLines = 1, softWrap = false, overflow = TextOverflow.Clip,
@@ -404,6 +442,53 @@ private fun Spine(a: Album, rowH: Float, u: Float, onClick: (androidx.compose.ui
 }
 
 /**
+ * A playlist as a home-made mixtape: a cream J-card spine with the name written on in marker, a strip of coloured
+ * tape, and the count and length pencilled at the end. Tap to play it.
+ */
+@Composable
+private fun MixtapeSpine(pl: Playlist, rowH: Float, u: Float, onClick: () -> Unit) {
+    val density = LocalDensity.current
+    fun d(px: Float) = with(density) { px.toDp() }
+    fun sp(px: Float): TextUnit = with(density) { px.toSp() }
+    // each playlist gets its own tape colour, the same every time
+    val hue = ((pl.name.hashCode() and 0x7fffffff) % 360).toFloat()
+    val tape = Color.hsl(hue, .55f, .55f)
+    val press = remember { MutableInteractionSource() }
+    val pressed by press.collectIsPressedAsState()
+    val slide by animateFloatAsState(if (pressed) 10 * u else 0f, tween(250), label = "mixtape")
+    val mins = (pl.durationMs / 60000).toInt()
+    Row(
+        Modifier.fillMaxSize().graphicsLayer { translationX = slide }
+            .clip(RoundedCornerShape(d(3 * u))).background(Color(0xFFEDE3CC))
+            .clickable(press, indication = null, onClick = onClick)
+            .drawWithContent {
+                drawContent()
+                // faint ruled lines, like a blank insert card
+                for (i in 1..3) drawRect(Color(0x225A7BB5), Offset(0f, size.height * i / 4f), Size(size.width, 1.2f * u))
+                drawRect(Brush.verticalGradient(0f to Color(0x33FFFFFF), .4f to Color.Transparent, 1f to Color(0x14000000)))
+                drawRoundRect(Color(0x59000000), Offset(1.5f * u, 1.5f * u), Size(size.width - 3 * u, size.height - 3 * u), CornerRadius(2 * u), style = Stroke(1 * u))
+            },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.fillMaxHeight().width(d(rowH * .42f)).background(tape))
+        Column(Modifier.weight(1f).padding(horizontal = d(16 * u)), verticalArrangement = Arrangement.spacedBy(d(1 * u), Alignment.CenterVertically)) {
+            FitText(pl.name, sp(rowH * .4f), sp(14 * u), TextStyle(color = Color(0xFF1D2A55), fontFamily = MarkerFont).tight(1.15f))
+            Text(
+                "MIXTAPE" + if (pl.missing > 0) "  ·  ${pl.missing} not found" else "", color = Color(0xFF6B6250), fontFamily = CondFont,
+                fontWeight = FontWeight.SemiBold, fontSize = sp(rowH * .15f), letterSpacing = .14.em, maxLines = 1, style = TextStyle().tight(1.15f),
+            )
+        }
+        Column(
+            Modifier.fillMaxHeight().drawBehind { drawRect(Color(0x33000000), size = Size(1 * u, size.height)) }.padding(horizontal = d(12 * u)),
+            verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.End,
+        ) {
+            Text("${pl.tracks.size} trk", color = Color(0xFF3A3A3A), fontFamily = PencilFont, fontSize = sp(rowH * .2f), maxLines = 1)
+            Text("${mins} min", color = Color(0xFF3A3A3A), fontFamily = PencilFont, fontSize = sp(rowH * .2f), maxLines = 1)
+        }
+    }
+}
+
+/**
  * One fixed-height line whatever font draws it: Japanese and other scripts fall back to taller fonts, whose extra
  * line height would otherwise push the album name off the bottom of the spine.
  */
@@ -415,6 +500,10 @@ private fun TextStyle.tight(lh: Float) = copy(
 
 private val CondFont = FontFamily(Fonts.cond(600))
 private val ArtistFont = FontFamily(Fonts.cond(800))
+private val MarkerFont by lazy { FontFamily(GenreFonts.typeface(Letterface.MARKER)) }
+private val PencilFont by lazy { FontFamily(GenreFonts.typeface(Letterface.CAVEAT)) }
+private val letterFamilies = HashMap<Letterface, FontFamily>()
+private fun letterFamily(f: Letterface) = letterFamilies.getOrPut(f) { FontFamily(GenreFonts.typeface(f)) }
 
 /** One line that shrinks until it fits (an artist name on a spine), down to [min]. */
 @Composable
@@ -539,7 +628,7 @@ private fun NowPill(s: SessionInfo?, art: Bitmap?, portrait: Boolean, u: Float, 
     }
 }
 
-private enum class Empty { PERMISSION, LOADING, NOTHING, PLAYLISTS }
+private enum class Empty { PERMISSION, LOADING, NOTHING, PLAYLISTS, LOADING_PLAYLISTS }
 
 @Composable
 private fun EmptyState(e: Empty, st: OrgStyle, u: Float, onAllow: () -> Unit) {
@@ -555,8 +644,10 @@ private fun EmptyState(e: Empty, st: OrgStyle, u: Float, onAllow: () -> Unit) {
         Empty.NOTHING -> "No music found yet" to
             "Android hasn't listed any music on this player. Copy albums into a folder on the memory card (one folder per album is best), " +
             "then give Android a minute to notice them. They'll appear here by themselves."
-        Empty.PLAYLISTS -> "Playlists are on their way" to
-            "Your Namida playlists will show up here as mixtape spines in a later version. They'll only ever be read, never changed."
+        Empty.PLAYLISTS -> "No playlists yet" to
+            "Playlists saved as M3U files in the Namida/M3U Playlists folder show up here as mixtapes. " +
+            "They're only ever read, never changed."
+        Empty.LOADING_PLAYLISTS -> "Reading playlists…" to "Matching them up with your albums."
     }
     Column(
         Modifier.fillMaxSize().padding(d(40 * u)), verticalArrangement = Arrangement.spacedBy(d(14 * u), Alignment.CenterVertically),

@@ -13,6 +13,9 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import app.cassettemate.library.Album
 import app.cassettemate.library.AlbumArt
+import app.cassettemate.library.Library
+import app.cassettemate.library.Playlist
+import app.cassettemate.library.Track
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -39,6 +42,7 @@ object OwnPlayer {
     /** Load [album] from its [index]th track without starting it (the tape is still on its way to the deck). */
     fun prepareAlbum(ctx: Context, album: Album, index: Int = 0) = withController(ctx) { c ->
         c.pause()
+        Resume.playlist = null
         c.setMediaItems(album.toMediaItems(), index.coerceIn(0, album.tracks.size - 1), 0L)
         c.repeatMode = Player.REPEAT_MODE_OFF
         c.shuffleModeEnabled = false
@@ -50,7 +54,20 @@ object OwnPlayer {
 
     /** Play [album] from its [index]th track, straight through. */
     fun playAlbum(ctx: Context, album: Album, index: Int = 0) = withController(ctx) { c ->
+        Resume.playlist = null
         c.setMediaItems(album.toMediaItems(), index.coerceIn(0, album.tracks.size - 1), 0L)
+        c.repeatMode = Player.REPEAT_MODE_OFF
+        c.shuffleModeEnabled = false
+        c.prepare()
+        c.play()
+    }
+
+    /** Play a playlist from the top, as a mixtape: each track as its own album's. */
+    fun playPlaylist(ctx: Context, pl: Playlist, lib: Library) = withController(ctx) { c ->
+        val items = pl.toMediaItems(lib)
+        if (items.isEmpty()) return@withController
+        Resume.playlist = pl.file
+        c.setMediaItems(items, 0, 0L)
         c.repeatMode = Player.REPEAT_MODE_OFF
         c.shuffleModeEnabled = false
         c.prepare()
@@ -58,23 +75,32 @@ object OwnPlayer {
     }
 }
 
+/** A playlist as a queue, each track labelled with its own album. */
+fun Playlist.toMediaItems(lib: Library): List<MediaItem> {
+    val covers = HashMap<String, Uri?>()
+    return tracks.mapNotNull { t ->
+        val (a, _) = lib.find(t.id) ?: return@mapNotNull null
+        mediaItem(t, a, covers.getOrPut(a.folder) { AlbumArt.folderPictures(a.folder).firstOrNull()?.let { Uri.fromFile(it) } })
+    }
+}
+
 /** The album as a queue. The media id is the track's MediaStore id, so the cassette can find the album again. */
 fun Album.toMediaItems(): List<MediaItem> {
     val cover = AlbumArt.folderPictures(folder).firstOrNull()?.let { Uri.fromFile(it) }
-    return tracks.map { t ->
-        MediaItem.Builder()
-            .setMediaId(t.id.toString())
-            .setUri(ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, t.id))
-            .setMediaMetadata(
-                MediaMetadata.Builder()
-                    .setTitle(t.title).setArtist(t.artist ?: artist).setAlbumTitle(title).setAlbumArtist(artist)
-                    .setTrackNumber(t.no.takeIf { it > 0 }).setTotalTrackCount(tracks.size)
-                    .setDiscNumber(t.disc).setTotalDiscCount(discs)
-                    .setReleaseYear(year)
-                    .setArtworkUri(cover)
-                    .setIsPlayable(true).setIsBrowsable(false)
-                    .build(),
-            )
-            .build()
-    }
+    return tracks.map { t -> mediaItem(t, this, cover) }
 }
+
+private fun mediaItem(t: Track, a: Album, cover: Uri?): MediaItem = MediaItem.Builder()
+    .setMediaId(t.id.toString())
+    .setUri(ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, t.id))
+    .setMediaMetadata(
+        MediaMetadata.Builder()
+            .setTitle(t.title).setArtist(t.artist ?: a.artist).setAlbumTitle(a.title).setAlbumArtist(a.artist)
+            .setTrackNumber(t.no.takeIf { it > 0 }).setTotalTrackCount(a.tracks.size)
+            .setDiscNumber(t.disc).setTotalDiscCount(a.discs)
+            .setReleaseYear(a.year)
+            .setArtworkUri(cover)
+            .setIsPlayable(true).setIsBrowsable(false)
+            .build(),
+    )
+    .build()
