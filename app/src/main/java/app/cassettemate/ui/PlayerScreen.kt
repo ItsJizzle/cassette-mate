@@ -1,0 +1,525 @@
+package app.cassettemate.ui
+
+import android.content.Context
+import android.media.session.PlaybackState
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import kotlinx.coroutines.Job
+import android.graphics.Bitmap
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.keyframes
+import kotlinx.coroutines.launch
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import android.graphics.RectF
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.withFrameMillis
+import app.cassettemate.cassette.CassetteLook
+import app.cassettemate.cassette.CassetteRenderer
+import app.cassettemate.cassette.DeckRenderer
+import app.cassettemate.cassette.LabelLayout
+import app.cassettemate.cassette.LabelText
+import app.cassettemate.cassette.LidKind
+import app.cassettemate.cassette.LidRenderer
+import app.cassettemate.cassette.Tape
+import app.cassettemate.media.SessionInfo
+import app.cassettemate.media.SessionWatcher
+import app.cassettemate.media.Transport
+import app.cassettemate.media.ViewerState
+import kotlinx.coroutines.delay
+import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.min
+
+/** How long the head plate takes to rise into the cassette, and how far below it starts (clear of the openings). */
+private const val HEAD_MS = 560
+private const val HEAD_DROP_MM = 7f
+/** A single tap waits this long in case it's the start of a double-tap. */
+private const val TAP_WAIT = 260L
+/** Winding speed with FF/REW held, times normal speed. */
+private const val WIND_X = 16f
+/** The lid's swing: open is 104° towards you (past flat, out of the way), shutting has a small slam. */
+/** The label on the cassette, in millimetres: a long press on it opens the art full screen. */
+private val LABEL_RECT = android.graphics.RectF(7f, 6.5f, 7f + 86.4f, 6.5f + 41.1f)
+private const val LONG_PRESS_MS = 550L
+private const val LID_MS = 620
+private const val LID_OPEN_DEG = -104f
+private val LID_OPENING = CubicBezierEasing(.4f, 0f, .6f, 1f)
+private val LID_SHUTTING = CubicBezierEasing(.5f, 0f, .3f, 1.12f)
+
+/** Which label style each album uses, remembered between runs. */
+private class LabelMemory(ctx: Context) {
+    private val prefs = ctx.getSharedPreferences("labels", Context.MODE_PRIVATE)
+    fun get(album: String) = LabelLayout.entries.getOrElse(prefs.getInt(album, 0)) { LabelLayout.ART_SMART }
+    fun set(album: String, l: LabelLayout) = prefs.edit().putInt(album, l.ordinal).apply()
+}
+
+/** A cheap fingerprint, so the cassette is only rebuilt when the art really changes (sessions hand over a new Bitmap every update). */
+private fun artKey(b: Bitmap?): String {
+    if (b == null || b.isRecycled) return "none"
+    if (b.config == Bitmap.Config.HARDWARE) return "${b.width}x${b.height}"
+    var h = 17L
+    for (i in 1..4) for (j in 1..4) h = h * 31 + b.getPixel(b.width * i / 5, b.height * j / 5)
+    return "${b.width}x${b.height}:$h"
+}
+
+private fun labelText(s: SessionInfo?): LabelText = if (s == null)
+    LabelText("Nothing playing", "Cassette Mate", "Start a track in your player")
+else LabelText(
+    title = s.title ?: "Unknown track",
+    artist = s.albumArtist ?: s.artist ?: "Unknown artist",
+    album = s.album ?: "",
+    year = if (s.year > 0) s.year.toString() else "",
+    side = 'A' + ((s.discNo.toInt() - 1).coerceIn(0, 25)),
+    trackNo = s.trackNo.toInt(),
+    trackCount = s.trackCount.toInt(),
+    via = s.appLabel,
+)
+
+/**
+ * The playing screen: the inside of a personal player with the cassette in it, driven by whatever the
+ * other player (Namida etc.) is playing. Tap plays/pauses, double-tap changes the label style,
+ * swipe left/right on the cassette skips tracks.
+ */
+@Composable
+fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, onMenu: () -> Unit) {
+    val ctx = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    val memory = remember { LabelMemory(ctx) }
+    val info = state.active
+    val albumKey = "${info?.albumArtist ?: info?.artist}|${info?.album}"
+    var layout by remember(albumKey) { mutableStateOf(memory.get(albumKey)) }
+    val text = labelText(info)
+    val art = info?.art
+    val aKey = artKey(art)
+    val look = remember(aKey, text, layout) { CassetteLook.from(art?.takeIf { !it.isRecycled }, text, layout) }
+    var badge by remember { mutableStateOf<String?>(null) }
+    var viewing by remember { mutableStateOf(false) }   // the art viewer is open
+    var badgeN by remember { mutableIntStateOf(0) }
+    LaunchedEffect(badgeN) { if (badgeN > 0) { delay(650); badge = null } }
+
+    BoxWithConstraints(Modifier.fillMaxSize().background(Color(0xFF0B0B0D))) {
+        val density = LocalDensity.current
+        val wPx = with(density) { maxWidth.toPx() }
+        val hPx = with(density) { maxHeight.toPx() }
+        val upright = hPx > wPx
+        // in the cassette's own frame (it turns 90° when the screen is upright)
+        val fw = if (upright) hPx else wPx
+        val fh = if (upright) wPx else hPx
+        val s = Tape.fitScale(fw, fh)
+        val renderer = remember(look, s, upright) { CassetteRenderer(look, s, upright) }
+        val deck = remember(fw, fh, s) { DeckRenderer(fw / s, fh / s, s) }
+        /** Puts the canvas in the cassette's millimetres, centred (and turned when upright). */
+        fun toTapeFrame(n: android.graphics.Canvas) {
+            n.translate(wPx / 2f, hPx / 2f)
+            if (upright) n.rotate(90f)
+            n.scale(s, s)
+            n.translate(-Tape.W / 2, -Tape.H / 2)
+        }
+        // the head plate rises into the cassette when the app opens and whenever a new tape goes in: a lever-like
+        // push up, a hard stop with a small clunk (and a haptic tick), then it settles
+        val headIn = remember { Animatable(0f) }
+        LaunchedEffect(albumKey) {
+            headIn.snapTo(0f)
+            delay(220)
+            launch { delay((HEAD_MS * .76f).toLong()); haptic.performHapticFeedback(HapticFeedbackType.LongPress) }
+            headIn.animateTo(1f, keyframes {
+                durationMillis = HEAD_MS
+                0f at 0 using FastOutLinearInEasing
+                1f at (HEAD_MS * .76f).toInt() using LinearOutSlowInEasing
+                .93f at (HEAD_MS * .87f).toInt() using FastOutSlowInEasing
+                1f at HEAD_MS
+            })
+        }
+
+        // the deck and the cassette's back half never move: one picture for both, so the GPU fills one layer less each frame
+        val background = remember(deck, renderer) {
+            Bitmap.createBitmap(wPx.toInt().coerceAtLeast(1), hPx.toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888).also {
+                val n = android.graphics.Canvas(it); toTapeFrame(n); deck.drawBody(n); renderer.drawBackLayer(n)
+            }
+        }
+        DisposableEffect(renderer) { onDispose { renderer.release() } }
+        DisposableEffect(deck) { onDispose { deck.release() } }
+        DisposableEffect(background) { onDispose { background.recycle() } }
+
+        val playing = info?.isPlaying == true
+        // the screen stays on while the cassette is showing and music plays (Jay's choice); paused, the normal timeout applies
+        val view = LocalView.current
+        DisposableEffect(playing) {
+            view.keepScreenOn = playing
+            onDispose { view.keepScreenOn = false }
+        }
+        val paused = info?.stateCode == PlaybackState.STATE_PAUSED
+        val scope = rememberCoroutineScope()
+        val ui = remember { ctx.getSharedPreferences("ui", Context.MODE_PRIVATE) }
+        var keyStyle by remember { mutableStateOf(KeyStyle.entries.getOrElse(ui.getInt("keys", 0)) { KeyStyle.DECK }) }
+        var lid by remember { mutableIntStateOf(ui.getInt("lid", 0).coerceIn(0, LIDS.size - 1)) }
+        // the lid on the player: stays drawn while it swings away after being turned off
+        var lidShown by remember { mutableStateOf(LidKind.entries.getOrNull(lid - 1)) }
+        val lidR = remember(lidShown, fw, fh, s) { lidShown?.let { LidRenderer(it, fw / s, fh / s, s) } }
+        DisposableEffect(lidR) { onDispose { lidR?.release() } }
+        var lidOpen by remember { mutableStateOf(false) }
+        val lidA = remember { Animatable(0f) }          // 0 shut, 1 swung right open
+        var lidJob by remember { mutableStateOf<Job?>(null) }
+        var keysOpen by remember { mutableStateOf(false) }
+        val u = min(wPx, hPx) / 750f   // the mock-up's pixels on this screen
+
+        // winding (FF/REW held) and the STOP rewind show their own tape position until the player catches up
+        var windDir by remember { mutableIntStateOf(0) }
+        var shownPos by remember { mutableFloatStateOf(-1f) }
+        val dur = info?.durationMs ?: 0L
+        LaunchedEffect(windDir) {
+            if (windDir != 0) {
+                if (shownPos < 0) shownPos = (watcher.state.value.active?.positionNow() ?: 0L).toFloat()
+                var last = withFrameMillis { it }
+                while (true) withFrameMillis { t ->
+                    shownPos = (shownPos + (t - last) * WIND_X * windDir).coerceIn(0f, dur.toFloat())
+                    last = t
+                }
+            } else if (shownPos >= 0) {
+                watcher.state.value.active?.pkg?.let { watcher.seek(it, shownPos.toLong()) }
+                delay(700)
+                shownPos = -1f
+            }
+        }
+
+        var frame by remember { mutableLongStateOf(0L) }
+        val animate = (playing || renderer.marquees.isNotEmpty()) && !viewing   // nothing to draw under the viewer
+        LaunchedEffect(animate) { while (animate) withFrameMillis { frame = it } }
+
+        fun say(t: String) { badge = t; badgeN++ }
+
+        fun lidShut() = lidShown != null && !lidOpen
+        /** Fully open and out of the way: the door isn't drawn, the CLOSE LID tab shows instead. */
+        fun lidAway() = lidShown != null && lidOpen && lidA.value >= 1f && !lidA.isRunning
+        fun setLidOpen(open: Boolean, instant: Boolean = false) {
+            lidOpen = open
+            lidJob?.cancel()
+            lidJob = scope.launch {
+                if (instant) { lidA.snapTo(if (open) 1f else 0f); return@launch }
+                lidA.animateTo(if (open) 1f else 0f, tween(LID_MS, easing = if (open) LID_OPENING else LID_SHUTTING))
+                if (!open) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)   // it clicks shut
+            }
+        }
+        fun nextLid() {
+            lid = (lid + 1) % LIDS.size
+            ui.edit().putInt("lid", lid).apply()
+            val k = LidKind.entries.getOrNull(lid - 1)
+            if (k == null) {
+                // off: the old lid swings open and goes
+                setLidOpen(true)
+                scope.launch { delay(LID_MS.toLong()); if (lid == 0) lidShown = null }
+            } else {
+                // a new lid drops into place, open, and swings shut
+                lidShown = k
+                setLidOpen(true, instant = true)
+                scope.launch { delay(60); if (lidShown == k) setLidOpen(false) }
+            }
+            say(LIDS[lid])
+        }
+        // a new tape (and the app opening): the lid is open as it goes in, then swings shut on it
+        LaunchedEffect(albumKey) {
+            if (lidShown != null) { setLidOpen(true, instant = true); delay(280); setLidOpen(false) }
+        }
+        /** The CLOSE LID tab, in the cassette's millimetres: centred on the bottom edge of the screen. */
+        fun lidTab(): RectF {
+            val w = 200f * u / s; val h = 28f * u / s; val bottom = Tape.H / 2 + fh / s / 2
+            return RectF(Tape.W / 2 - w / 2, bottom - h, Tape.W / 2 + w / 2, bottom)
+        }
+        fun raiseHead() = scope.launch {
+            launch { delay((HEAD_MS * .76f).toLong()); haptic.performHapticFeedback(HapticFeedbackType.LongPress) }
+            headIn.animateTo(1f, keyframes {
+                durationMillis = HEAD_MS
+                headIn.value at 0 using FastOutLinearInEasing
+                1f at (HEAD_MS * .76f).toInt() using LinearOutSlowInEasing
+                .93f at (HEAD_MS * .87f).toInt() using FastOutSlowInEasing
+                1f at HEAD_MS
+            })
+        }
+        // Key and tap handlers can be kept from an earlier frame (the keys hold on to them), so they ask the
+        // watcher for the player's state at the moment of the press rather than use what was on screen then.
+        fun live() = watcher.state.value.active
+        fun play() {
+            val pkg = live()?.pkg ?: return
+            if (headIn.targetValue < 1f) raiseHead()   // after EJECT, the head goes back in first
+            watcher.send(pkg, Transport.PLAY)
+        }
+        fun togglePlay() {
+            val now = live() ?: return
+            if (now.isPlaying) watcher.send(now.pkg, Transport.PAUSE) else play()
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            say(if (now.isPlaying) "❚❚" else "▶")
+        }
+        fun skip(dir: Int) {
+            val pkg = live()?.pkg ?: return
+            watcher.send(pkg, if (dir > 0) Transport.NEXT else Transport.PREVIOUS)
+            say(if (dir > 0) "▶▶|" else "|◀◀")
+        }
+        fun onKey(k: Key) {
+            val now = live() ?: return
+            val pkg = now.pkg
+            when (k) {
+                Key.PLAY -> play()
+                Key.PAUSE -> if (now.isPlaying) watcher.send(pkg, Transport.PAUSE) else if (now.stateCode == PlaybackState.STATE_PAUSED) play()
+                Key.STOP -> {
+                    watcher.send(pkg, Transport.STOP)
+                    // the packs wind back to the start
+                    val from = now.positionNow().toFloat()
+                    scope.launch { animate(from, 0f, animationSpec = tween(450)) { v, _ -> shownPos = v }; delay(600); shownPos = -1f }
+                }
+                Key.FF -> skip(1)
+                Key.REW -> skip(-1)
+                Key.EJECT -> {
+                    watcher.send(pkg, Transport.PAUSE)
+                    keysOpen = false
+                    // a shut lid swings open first, then the head drops away
+                    val wait = if (lidShut()) { setLidOpen(true); LID_MS - 80L } else 0L
+                    scope.launch {
+                        delay(wait)
+                        headIn.animateTo(0f, tween(320))
+                    }
+                    say("Ejected · the library comes later")
+                }
+            }
+        }
+
+        /** A touch on screen, in the cassette's millimetres. */
+        fun toTape(o: Offset): Offset {
+            val dx = o.x - wPx / 2; val dy = o.y - hPx / 2
+            val lx = if (upright) dy else dx
+            val ly = if (upright) -dx else dy
+            return Offset(lx / s + Tape.W / 2, ly / s + Tape.H / 2)
+        }
+        fun onTape(p: Offset) = p.x in 0f..Tape.W && p.y in 0f..Tape.H
+
+        var lastTap by remember { mutableLongStateOf(0L) }
+        var tapJob by remember { mutableStateOf<Job?>(null) }
+
+        fun tapAt(o: Offset) {
+            if (keysOpen) { keysOpen = false; return }
+            val p = toTape(o)
+            // the CLOSE LID tab, when the lid is open and out of the way
+            if (lidAway() && RectF(lidTab()).apply { inset(-16f * u / s, -16f * u / s) }.contains(p.x, p.y)) {
+                tapJob?.cancel(); lastTap = 0
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                setLidOpen(false)
+                return
+            }
+            // a shut lid: its OPEN latch swings it open
+            if (lidShut() && RectF(lidR!!.latch).apply { inset(-3f, -3f) }.contains(p.x, p.y)) {
+                tapJob?.cancel(); lastTap = 0
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                setLidOpen(true)
+                return
+            }
+            if (!onTape(p) || live() == null) return
+            val (sx, sy) = CassetteRenderer.listScrewAt
+            if (!lidShut() && hypot(p.x - sx, p.y - sy) < Tape.LIST_HIT) {
+                tapJob?.cancel(); lastTap = 0
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                say("Track list: coming with the library")
+                return
+            }
+            val now = android.os.SystemClock.uptimeMillis()
+            // double-tap: next label style for this album (remembered). A single tap plays / pauses after a short wait.
+            if (now - lastTap < TAP_WAIT) {
+                tapJob?.cancel(); lastTap = 0
+                layout = layout.next(); memory.set(albumKey, layout); say(layout.title)
+                return
+            }
+            lastTap = now
+            tapJob = scope.launch { delay(TAP_WAIT); togglePlay() }
+        }
+
+        fun swipe(start: Offset, dx: Float, dy: Float) {
+            val adx = abs(dx); val ady = abs(dy)
+            val tape = onTape(toTape(start))
+            if (!upright) {
+                // landscape: keys out of the right edge, the library out of the left; swipe the cassette itself to change track
+                if (!(adx > 70 * u && adx > ady * 1.2f)) return
+                if (keysOpen) { if (dx > 0) keysOpen = false; return }
+                when {
+                    start.x > wPx - 150 * u && dx < 0 -> keysOpen = true
+                    start.x < 150 * u && dx > 0 -> say("The library comes later")
+                    tape && adx > 90 * u -> skip(if (dx < 0) 1 else -1)
+                }
+                return
+            }
+            when {
+                adx > 90 * u && adx > ady * 1.4f && start.x > 28 * u && start.x < wPx - 28 * u && tape -> skip(if (dx < 0) 1 else -1)
+                dy > 90 * u && ady > adx && start.y > 40 * u -> keysOpen = true
+                dy < -90 * u && ady > adx -> if (keysOpen) keysOpen = false else say("The library comes later")
+            }
+        }
+
+        /** A press that can turn into a long press: on the label, but not the track-list screw. */
+        fun longOk(o: Offset): Boolean {
+            if (keysOpen || lidAway() && RectF(lidTab()).apply { inset(-16f * u / s, -16f * u / s) }.contains(toTape(o).x, toTape(o).y)) return false
+            val p = toTape(o)
+            if (lidShut() && RectF(lidR!!.latch).apply { inset(-3f, -3f) }.contains(p.x, p.y)) return false
+            val (sx, sy) = CassetteRenderer.listScrewAt
+            if (!lidShut() && hypot(p.x - sx, p.y - sy) < Tape.LIST_HIT) return false
+            return LABEL_RECT.contains(p.x, p.y)
+        }
+        fun longPress() {
+            tapJob?.cancel(); lastTap = 0
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            val now = live()
+            if (now?.art != null) viewing = true else say("No artwork from ${now?.appLabel ?: "the player"}")
+        }
+
+        // the touch handler lives across recompositions, so it always calls the latest versions of these
+        val longOkNow by rememberUpdatedState<(Offset) -> Boolean> { longOk(it) }
+        val longNow by rememberUpdatedState<() -> Unit> { longPress() }
+        val tapNow by rememberUpdatedState<(Offset) -> Unit> { tapAt(it) }
+        val swipeNow by rememberUpdatedState<(Offset, Float, Float) -> Unit> { a, b, c -> swipe(a, b, c) }
+
+        Canvas(
+            Modifier.fillMaxSize().pointerInput(upright, wPx, hPx) {
+                awaitEachGesture {
+                    val d = awaitFirstDown()
+                    var last = d.position
+                    var ended = false
+                    if (longOkNow(d.position)) {
+                        // held still on the label long enough: the art viewer
+                        val r = withTimeoutOrNull(LONG_PRESS_MS) {
+                            while (true) {
+                                val ch = awaitPointerEvent().changes.firstOrNull { it.id == d.id } ?: return@withTimeoutOrNull true
+                                last = ch.position
+                                if (!ch.pressed) return@withTimeoutOrNull true
+                                if ((last - d.position).getDistance() > 10 * u) return@withTimeoutOrNull false
+                            }
+                            @Suppress("UNREACHABLE_CODE") false
+                        }
+                        if (r == null) {
+                            longNow()
+                            do { val ev = awaitPointerEvent(); ev.changes.forEach { it.consume() } } while (ev.changes.any { it.pressed })
+                            return@awaitEachGesture
+                        }
+                        ended = r
+                    }
+                    while (!ended) {
+                        val ev = awaitPointerEvent()
+                        val ch = ev.changes.firstOrNull { it.id == d.id } ?: break
+                        last = ch.position
+                        if (!ch.pressed) break
+                    }
+                    val dx = last.x - d.position.x; val dy = last.y - d.position.y
+                    if (abs(dx) < 10 * u && abs(dy) < 10 * u) tapNow(d.position) else swipeNow(d.position, dx, dy)
+                }
+            }
+        ) {
+            frame // redraw every frame while something moves
+            val now = android.os.SystemClock.elapsedRealtime()
+            val pos = if (shownPos >= 0) shownPos.toLong() else info?.positionNow(now) ?: 0L
+            drawIntoCanvas { c ->
+                val n = c.nativeCanvas
+                n.drawBitmap(background, 0f, 0f, null)
+                val sv = n.save()
+                toTapeFrame(n)
+                deck.drawHead(n, (1f - headIn.value) * HEAD_DROP_MM, overCassette = true)
+                deck.drawLed(n, playing)
+                renderer.draw(n, pos, dur, now, withBack = false)
+                val lr = lidR
+                if (lr != null) {
+                    if (!lidAway()) lr.draw(n, LID_OPEN_DEG * lidA.value, 2600f * u / s)
+                    else drawLidTab(n, lidTab(), lr.tabColour, s)
+                }
+                n.restoreToCount(sv)
+            }
+        }
+
+        KeysShelf(
+            open = keysOpen, onOpen = { keysOpen = it }, upright = upright, shortPx = min(wPx, hPx),
+            style = keyStyle, lid = LIDS[lid], playing = playing, paused = paused,
+            onKey = ::onKey,
+            onWind = { windDir = it },
+            onStyle = { keyStyle = keyStyle.next(); ui.edit().putInt("keys", keyStyle.ordinal).apply() },
+            onLid = { nextLid() },
+            onMenu = onMenu,
+        )
+
+        AnimatedVisibility(viewing && art != null, enter = fadeIn(tween(180)), exit = fadeOut(tween(180))) {
+            // the art stays on screen while it fades out, even if the track changes underneath
+            val shown = remember { art }
+            if (shown != null && !shown.isRecycled) ArtViewer(shown) { viewing = false }
+        }
+
+        AnimatedVisibility(badge != null, Modifier.align(Alignment.Center), enter = fadeIn() + scaleIn(initialScale = .8f), exit = fadeOut()) {
+            Box(Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp)).background(Color(0xCC000000)).padding(horizontal = 22.dp, vertical = 14.dp)) {
+                Text(badge ?: "", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+/** The CLOSE LID tab: a little pull in the lid's colour on the bottom edge, rounded on top. [r] is in millimetres. */
+private fun drawLidTab(c: android.graphics.Canvas, r: RectF, colour: Int, pxPerMm: Float) {
+    val rad = 10f / pxPerMm
+    val shape = android.graphics.Path().apply {
+        addRoundRect(r, floatArrayOf(rad, rad, rad, rad, 0f, 0f, 0f, 0f), android.graphics.Path.Direction.CW)
+    }
+    val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    // a soft shadow thrown upwards
+    p.color = android.graphics.Color.argb(128, 0, 0, 0)
+    p.maskFilter = android.graphics.BlurMaskFilter(8f / pxPerMm, android.graphics.BlurMaskFilter.Blur.NORMAL)
+    c.save(); c.translate(0f, -2f / pxPerMm); c.drawPath(shape, p); c.restore()
+    p.maskFilter = null
+    p.color = colour; c.drawPath(shape, p)
+    p.shader = android.graphics.LinearGradient(0f, r.top, 0f, r.bottom,
+        android.graphics.Color.argb(89, 255, 255, 255), android.graphics.Color.argb(38, 0, 0, 0), android.graphics.Shader.TileMode.CLAMP)
+    c.drawPath(shape, p)
+    val t = android.graphics.Paint(app.cassettemate.cassette.TEXT_FLAGS).apply {
+        typeface = android.graphics.Typeface.create(app.cassettemate.cassette.Fonts.cond(700), 700, false)
+        textSize = 15f / pxPerMm; letterSpacing = .2f; color = android.graphics.Color.argb(179, 0, 0, 0)
+        textAlign = android.graphics.Paint.Align.CENTER
+    }
+    c.drawText("▲ CLOSE LID", r.centerX(), r.centerY() + t.textSize * .36f, t)
+}

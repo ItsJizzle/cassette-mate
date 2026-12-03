@@ -66,6 +66,23 @@ class SessionWatcher(private val ctx: Context) {
     private val callbacks = mutableMapOf<MediaController, MediaController.Callback>()
     private var listening = false
 
+    /** The player we follow when nothing is playing: the last one that started playing, or the one picked in the viewer. Kept across restarts. */
+    private val prefs = ctx.getSharedPreferences("watcher", Context.MODE_PRIVATE)
+    private var followPkg: String? = prefs.getString("follow", null)
+    private val wasPlaying = mutableSetOf<String>()
+
+    /** Follow [pkg] from now on (picked by hand in the viewer). */
+    fun follow(pkg: String) {
+        setFollow(pkg)
+        publish()
+    }
+
+    private fun setFollow(pkg: String) {
+        if (pkg == followPkg) return
+        followPkg = pkg
+        prefs.edit().putString("follow", pkg).apply()
+    }
+
     private val sessionsChanged = MediaSessionManager.OnActiveSessionsChangedListener { list ->
         track(list ?: emptyList())
     }
@@ -99,6 +116,11 @@ class SessionWatcher(private val ctx: Context) {
         controllers = emptyList()
     }
 
+    /** Moves the other player to [ms] into the track (after winding with FF/REW held). */
+    fun seek(pkg: String, ms: Long) {
+        controllers.firstOrNull { it.packageName == pkg }?.transportControls?.seekTo(ms.coerceAtLeast(0))
+    }
+
     /** Sends a key to the player that's showing. STOP pauses and goes back to the start of the track. */
     fun send(pkg: String, t: Transport) {
         val c = controllers.firstOrNull { it.packageName == pkg } ?: return
@@ -130,8 +152,14 @@ class SessionWatcher(private val ctx: Context) {
 
     private fun publish() {
         val infos = controllers.map { describe(it) }
-        // the one to show: whatever is playing, else the most recent session Android reports first
-        val active = infos.firstOrNull { it.isPlaying } ?: infos.firstOrNull()
+        // a player that has just started playing becomes the one we follow
+        val nowPlaying = infos.filter { it.isPlaying }.map { it.pkg }.toSet()
+        (nowPlaying - wasPlaying).firstOrNull()?.let { setFollow(it) }
+        wasPlaying.clear(); wasPlaying += nowPlaying
+        // the one to show: the followed player if it is playing, else any that is playing, else the followed one
+        // (so pausing it doesn't hand the screen and the keys to some other app), else Android's most recent
+        val followed = infos.firstOrNull { it.pkg == followPkg }
+        val active = followed?.takeIf { it.isPlaying } ?: infos.firstOrNull { it.isPlaying } ?: followed ?: infos.firstOrNull()
         _state.value = ViewerState(access = true, sessions = infos, active = active)
     }
 

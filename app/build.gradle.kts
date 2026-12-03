@@ -34,6 +34,17 @@ android {
     }
 
     buildTypes {
+        // test builds install alongside the released app (their own name and ID) instead of clashing with its signature
+        debug {
+            applicationIdSuffix = ".dev"
+            versionNameSuffix = "-dev"
+        }
+        // like a release (compiled, not debuggable) but installs as the dev app: for measuring speed and battery
+        create("bench") {
+            initWith(getByName("debug"))
+            isDebuggable = false
+            matchingFallbacks += listOf("debug")
+        }
         release {
             isMinifyEnabled = false
             signingConfig = signingConfigs.findByName("release")
@@ -51,6 +62,19 @@ android {
         compose = true
         buildConfig = true
     }
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+        unitTests.all {
+            // Picture tests draw the cassette to PNGs from local test covers (never in the repo).
+            // Run them with: ./gradlew testDebugUnitTest -Prenders
+            if (project.hasProperty("renders")) {
+                it.systemProperty("covers", rootProject.file("mockups/covers/fetched").absolutePath)
+                it.systemProperty("renders", layout.buildDirectory.dir("renders").get().asFile.absolutePath)
+            } else {
+                it.exclude("**/RenderShots*")
+            }
+        }
+    }
 }
 
 dependencies {
@@ -62,4 +86,8 @@ dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.14.1")
+    // touch tests (pinch, drag, tap) for the art viewer, run under Robolectric
+    testImplementation(platform("androidx.compose:compose-bom:2024.12.01"))
+    testImplementation("androidx.compose.ui:ui-test-junit4")
 }

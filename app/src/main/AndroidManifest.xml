@@ -24,6 +24,9 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.CassetteMate">
 
+        <!-- lets the Android profiler measure speed and battery on a release build (reads nothing of yours) -->
+        <profileable android:shell="true" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"

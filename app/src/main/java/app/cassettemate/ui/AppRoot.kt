@@ -13,6 +13,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -83,17 +84,23 @@ private val Accent = Color(0xFFF2C200)
 fun AppRoot(watcher: SessionWatcher) {
     MaterialTheme(colorScheme = darkColorScheme(primary = Accent, background = Bg, surface = Panel)) {
         val state by watcher.state.collectAsState()
+        // 0 = the cassette player (full screen), 1 = plain viewer, 2 = diagnostics
         var tab by rememberSaveable { mutableIntStateOf(0) }
+        if (tab == 0 && state.access) {
+            PlayerScreen(state, watcher, onMenu = { tab = 1 })
+            return@MaterialTheme
+        }
         Column(Modifier.fillMaxSize().background(Bg).safeDrawingPadding().padding(16.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("CASSETTE MATE", color = Accent, fontWeight = FontWeight.Black, fontSize = 18.sp, letterSpacing = 3.sp)
                 Spacer(Modifier.width(12.dp))
-                TabButton("Viewer", tab == 0) { tab = 0 }
-                TabButton("Diagnostics", tab == 1) { tab = 1 }
+                TabButton("Player", tab == 0) { tab = 0 }
+                TabButton("Viewer", tab == 1) { tab = 1 }
+                TabButton("Diagnostics", tab == 2) { tab = 2 }
             }
             Spacer(Modifier.height(12.dp))
             when (tab) {
-                0 -> if (state.access) ViewerScreen(state, watcher) else AccessScreen()
+                0, 1 -> if (state.access) ViewerScreen(state, watcher) else AccessScreen()
                 else -> DiagnosticsScreen(state, watcher)
             }
         }
@@ -175,7 +182,21 @@ private fun ViewerScreen(state: ViewerState, watcher: SessionWatcher) {
             else Text("No art from\n${s.appLabel}", color = Dim, fontSize = 14.sp)
         }
         Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("${s.appLabel} · ${stateName(s.stateCode)}", color = Dim, fontSize = 13.sp)
+            // more than one player with music in it: pick which one the cassette follows
+            val players = state.sessions.filter { it.title != null }
+            if (players.size > 1) {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (p in players) {
+                        val on = p.pkg == s.pkg
+                        Box(
+                            Modifier.clip(RoundedCornerShape(8.dp)).background(if (on) Accent else Panel)
+                                .clickable { watcher.follow(p.pkg) }.padding(horizontal = 12.dp, vertical = 6.dp)
+                        ) { Text("${p.appLabel} · ${stateName(p.stateCode)}", color = if (on) Color.Black else Ink, fontSize = 13.sp, maxLines = 1, softWrap = false) }
+                    }
+                }
+            } else {
+                Text("${s.appLabel} · ${stateName(s.stateCode)}", color = Dim, fontSize = 13.sp)
+            }
             Text(s.title ?: "Unknown title", color = Ink, fontSize = 26.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(s.artist ?: "Unknown artist", color = Accent, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(listOfNotNull(s.album, s.year.takeIf { it > 0 }?.toString(), s.trackNo.takeIf { it > 0 }?.let { "track $it" }).joinToString("  ·  "),
