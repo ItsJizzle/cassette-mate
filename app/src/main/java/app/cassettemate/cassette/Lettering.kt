@@ -101,7 +101,10 @@ object Lettering {
         // the logo: the user's own file, then one found online
         val own = ar?.let { Hunter.localLogo(it) }
         val found = if (own == null) Finds.find(Kind.LOGO, k) else null
-        val logo = (own?.path ?: found?.file)?.let { decodeLogo(it) }
+        val decoded = (own?.path ?: found?.file)?.let { decodeLogo(it) }
+        // only a wordmark can stand in for the name: a near-square symbol (a monogram, an emblem) would leave the
+        // spine and label without the band's name, so those get lettered instead
+        val logo = decoded?.takeIf { isWordmark(it.width, it.height) }
         val logoSource = when { logo == null -> null; own != null -> "folder: ${own.name}"; else -> "online: ${found?.source}" }
         // the font: chosen by hand, else from the genre tag, else TheAudioDB's genre, else the default
         val genre = ar?.albums?.firstNotNullOfOrNull { it.genre } ?: Finds.get(Kind.PHOTO, k)?.genre
@@ -112,9 +115,12 @@ object Lettering {
             chosen != null -> chosen to "chosen"
             byGenre != null -> byGenre to "genre: $genre"
             else -> fallback to "default"
-        }
+        }.let { (f, w) -> f to (if (decoded != null && logo == null) "$w; their logo is a symbol, not the name" else w) }
         return ArtistLettering(logo, logoSource, face, why, genre).also { cache.put(key, it) }
     }
+
+    /** True for a logo that spells out the name (wide), false for a symbol (roughly square or tall). */
+    fun isWordmark(w: Int, h: Int) = h > 0 && w >= h * 1.8f
 
     /** A logo, decoded and trimmed to its ink (logos usually come with lots of empty margin). */
     private fun decodeLogo(path: String): Bitmap? = runCatching {

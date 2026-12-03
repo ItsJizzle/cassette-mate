@@ -68,3 +68,11 @@ class HuntTest {
         assertNull(ix.match("/storage/8070-15F0/Music/Z/nothing.flac"))
     }
 }
+
+class LogoShapeTest {
+    @Test fun onlyWideLogosReplaceTheName() {
+        assertTrue(app.cassettemate.cassette.Lettering.isWordmark(800, 200))    // NORTHLANE-style wordmark
+        assertFalse(app.cassettemate.cassette.Lettering.isWordmark(250, 290))   // a monogram like Thornhill's TH
+        assertFalse(app.cassettemate.cassette.Lettering.isWordmark(300, 0))
+    }
+}
