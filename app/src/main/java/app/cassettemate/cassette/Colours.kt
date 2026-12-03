@@ -70,7 +70,7 @@ data class ArtLook(
     val busy get() = score > BUSY_SCORE
 
     companion object {
-        // busy = edge density and colour count together; 1.8 split Jay's 53 test covers about 22 simple / 31 busy
+        // busy = edge density and colour count together; 1.8 split the 53 test covers about 22 simple / 31 busy
         const val BUSY_EDGE = .2f
         const val BUSY_COLOURS = 30f
         const val BUSY_SCORE = 1.8f

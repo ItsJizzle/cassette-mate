@@ -36,6 +36,18 @@ object OwnPlayer {
         f.addListener({ runCatching { f.get() }.getOrNull()?.let(block) }, ContextCompat.getMainExecutor(ctx))
     }
 
+    /** Load [album] from its [index]th track without starting it (the tape is still on its way to the deck). */
+    fun prepareAlbum(ctx: Context, album: Album, index: Int = 0) = withController(ctx) { c ->
+        c.pause()
+        c.setMediaItems(album.toMediaItems(), index.coerceIn(0, album.tracks.size - 1), 0L)
+        c.repeatMode = Player.REPEAT_MODE_OFF
+        c.shuffleModeEnabled = false
+        c.prepare()
+    }
+
+    /** Start what's loaded. */
+    fun play(ctx: Context) = withController(ctx) { it.play() }
+
     /** Play [album] from its [index]th track, straight through. */
     fun playAlbum(ctx: Context, album: Album, index: Int = 0) = withController(ctx) { c ->
         c.setMediaItems(album.toMediaItems(), index.coerceIn(0, album.tracks.size - 1), 0L)

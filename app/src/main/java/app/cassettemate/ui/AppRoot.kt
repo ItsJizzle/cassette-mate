@@ -48,6 +48,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -74,6 +75,8 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
+import app.cassettemate.library.Album
 import androidx.compose.ui.platform.LocalDensity
 import app.cassettemate.diag.Diagnostics
 import app.cassettemate.library.Library
@@ -114,16 +117,28 @@ fun AppRoot(watcher: SessionWatcher) {
         // 0 = the cassette player (full screen), 1 = plain viewer, 2 = diagnostics
         var tab by rememberSaveable { mutableIntStateOf(0) }
         var libOpen by rememberSaveable { mutableStateOf(false) }
+        // the case that's out (and where its spine was), and the album whose tape is in the air on its way to the deck
+        // (the deck shows no tape of its own until it lands)
+        var case by remember { mutableStateOf<Pair<Album, androidx.compose.ui.geometry.Rect?>?>(null) }
+        var landing by remember { mutableStateOf<Album?>(null) }
+        // once the tape is in the air the rack goes at once, not sliding, so the deck shows through as the case fades
+        var libQuiet by remember { mutableStateOf(false) }
+        LaunchedEffect(libOpen) { if (libOpen) libQuiet = false }
+        val ownNow = state.active?.takeIf { it.own }?.mediaId?.toLongOrNull()?.let { library.find(it) }
         if (tab == 0 && (state.access || canRead)) {
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val portrait = maxHeight > maxWidth
                 val u = with(LocalDensity.current) { minOf(maxWidth, maxHeight).toPx() } / 750f
-                PlayerScreen(state, watcher, library, covered = libOpen, onMenu = { tab = 1 }, onLibrary = { libOpen = true })
+                PlayerScreen(
+                    state, watcher, library, covered = libOpen || (case != null && landing == null), hideTape = landing != null,
+                    onMenu = { tab = 1 }, onLibrary = { libOpen = true }, onCase = { a -> case = a to null },
+                )
                 if (!libOpen && !library.isEmpty) RackPeek(
                     library, portrait, u, Modifier.align(if (portrait) Alignment.BottomCenter else Alignment.CenterStart),
                 ) { libOpen = true }
                 AnimatedVisibility(
                     libOpen,
+                    modifier = Modifier.graphicsLayer { alpha = if (libQuiet) 0f else 1f },
                     enter = if (portrait) slideInVertically(tween(480, easing = CubicBezierEasing(.16f, .84f, .3f, 1f))) { it }
                     else slideInHorizontally(tween(480, easing = CubicBezierEasing(.16f, .84f, .3f, 1f))) { -it },
                     exit = if (portrait) slideOutVertically(tween(380, easing = CubicBezierEasing(.45f, 0f, .7f, .6f))) { it }
@@ -132,9 +147,21 @@ fun AppRoot(watcher: SessionWatcher) {
                     LibraryScreen(
                         library, libStatus, state.active, state.active?.art,
                         onPlay = { a -> OwnPlayer.playAlbum(ctx, a); libOpen = false },
+                        onOpen = { a, r -> case = a to r },
                         onClose = { libOpen = false },
                         onAllow = { askMusic.launch(Permissions.music) },
                     )
+                }
+                case?.let { (a, r) ->
+                    key(a.key) {
+                        CaseScreen(
+                            a, r, nowIndex = if (ownNow?.first?.key == a.key) ownNow.second else -1,
+                            onPrepare = { ti -> OwnPlayer.prepareAlbum(ctx, a, ti) },
+                            onFly = { landing = a; libQuiet = true; libOpen = false },
+                            onDone = { OwnPlayer.play(ctx); landing = null; case = null; libOpen = false },
+                            onLibrary = { landing = null; case = null; libOpen = true },
+                        )
+                    }
                 }
             }
             return@MaterialTheme

@@ -64,10 +64,14 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -161,6 +165,7 @@ fun LibraryScreen(
     nowPlaying: SessionInfo?,
     nowArt: Bitmap?,
     onPlay: (Album) -> Unit,
+    onOpen: (Album, androidx.compose.ui.geometry.Rect) -> Unit,
     onClose: () -> Unit,
     onAllow: () -> Unit,
 ) {
@@ -234,7 +239,7 @@ fun LibraryScreen(
                             if (artistFilter != null) item(span = { GridItemSpan(maxLineSpan) }) {
                                 RackHead(artistFilter!!, st, u) { artistFilter = null }
                             }
-                            items(list, key = { it.key }) { a -> Slot(st, rowH, u) { Spine(a, rowH, u) { onPlay(a) } } }
+                            items(list, key = { it.key }) { a -> Slot(st, rowH, u) { Spine(a, rowH, u) { r -> onOpen(a, r) } } }
                         }
                     }
                     LibTab.ARTISTS -> LazyVerticalGrid(
@@ -349,7 +354,8 @@ private fun Slot(st: OrgStyle, rowH: Float, u: Float, content: @Composable () ->
 }
 
 @Composable
-private fun Spine(a: Album, rowH: Float, u: Float, onClick: () -> Unit) {
+private fun Spine(a: Album, rowH: Float, u: Float, onClick: (androidx.compose.ui.geometry.Rect) -> Unit) {
+    var bounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
     val density = LocalDensity.current
     fun d(px: Float) = with(density) { px.toDp() }
     fun sp(px: Float): TextUnit = with(density) { px.toSp() }
@@ -362,9 +368,9 @@ private fun Spine(a: Album, rowH: Float, u: Float, onClick: () -> Unit) {
     val pressed by press.collectIsPressedAsState()
     val slide by animateFloatAsState(if (pressed) 10 * u else 0f, tween(250), label = "spine")
     Row(
-        Modifier.fillMaxSize().graphicsLayer { translationX = slide }
+        Modifier.fillMaxSize().onGloballyPositioned { bounds = it.boundsInRoot() }.graphicsLayer { translationX = slide }
             .clip(RoundedCornerShape(d(3 * u))).background(bg)
-            .clickable(press, indication = null, onClick = onClick)
+            .clickable(press, indication = null) { onClick(bounds) }
             .drawWithContent {
                 drawContent()
                 drawRect(Brush.verticalGradient(
@@ -378,10 +384,11 @@ private fun Spine(a: Album, rowH: Float, u: Float, onClick: () -> Unit) {
             data?.art?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
         }
         Column(Modifier.weight(1f).fillMaxHeight().padding(horizontal = d(16 * u)), verticalArrangement = Arrangement.spacedBy(d(2 * u), Alignment.CenterVertically)) {
-            FitText(a.artist, sp(rowH * .33f), sp(14 * u), TextStyle(color = acc, fontFamily = ArtistFont, fontWeight = FontWeight.Bold, lineHeight = 1.05.em))
+            FitText(a.artist, sp(rowH * .33f), sp(14 * u), TextStyle(color = acc, fontFamily = ArtistFont, fontWeight = FontWeight.Bold).tight(1.1f))
             Text(
                 a.title.uppercase(), color = fg.copy(alpha = .92f), fontFamily = CondFont, fontWeight = FontWeight.SemiBold,
                 fontSize = sp(rowH * .19f), letterSpacing = .08.em, maxLines = 1, softWrap = false, overflow = TextOverflow.Clip,
+                style = TextStyle().tight(1.15f),
             )
         }
         Box(
@@ -395,6 +402,16 @@ private fun Spine(a: Album, rowH: Float, u: Float, onClick: () -> Unit) {
         }
     }
 }
+
+/**
+ * One fixed-height line whatever font draws it: Japanese and other scripts fall back to taller fonts, whose extra
+ * line height would otherwise push the album name off the bottom of the spine.
+ */
+private fun TextStyle.tight(lh: Float) = copy(
+    lineHeight = lh.em,
+    platformStyle = PlatformTextStyle(includeFontPadding = false),
+    lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both),
+)
 
 private val CondFont = FontFamily(Fonts.cond(600))
 private val ArtistFont = FontFamily(Fonts.cond(800))

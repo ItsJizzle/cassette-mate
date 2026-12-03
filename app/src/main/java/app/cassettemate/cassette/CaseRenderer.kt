@@ -1,0 +1,436 @@
+package app.cassettemate.cassette
+
+import android.graphics.Bitmap
+import android.graphics.BlurMaskFilter
+import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RadialGradient
+import android.graphics.Rect
+import android.graphics.RectF
+import android.graphics.Shader
+import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextPaint
+import android.text.TextUtils
+import app.cassettemate.library.Album
+import kotlin.math.min
+
+/** Where the case sits and how big it is, in screen pixels (the mock-up's numbers × its scale). */
+data class CaseGeom(
+    val bw: Float, val bh: Float, val bt: Float, val bx: Float, val by: Float,
+    val fx: Float, val fw: Float,      // the fold-out insert beside it (landscape), 0 when the case flips instead
+    val flip: Boolean, val portrait: Boolean, val u: Float,
+    val dw: Float, val dh: Float, val ox: Float, val oy: Float,   // the 750-wide design canvas and where it sits on screen
+) {
+    val cx get() = bx + bw / 2
+    val cy get() = by + bh / 2
+
+    companion object {
+        /** The mock-up's layout, fitted to a [w] × [h] screen. */
+        fun of(w: Float, h: Float, flipOnSide: Boolean = false): CaseGeom {
+            val portrait = h > w
+            val u = min(w, h) / 750f
+            val dw = (if (portrait) 750f else 1334f) * u
+            val dh = (if (portrait) 1334f else 750f) * u
+            val ox = (w - dw) / 2; val oy = (h - dh) / 2
+            return if (portrait) CaseGeom(560 * u, 872 * u, 136 * u, ox + 95 * u, oy + 150 * u, 0f, 0f, true, true, u, dw, dh, ox, oy)
+            else if (flipOnSide) CaseGeom(404 * u, 630 * u, 98 * u, ox + 465 * u, oy + 56 * u, 0f, 0f, true, false, u, dw, dh, ox, oy)
+            else CaseGeom(404 * u, 630 * u, 98 * u, ox + 96 * u, oy + 56 * u, ox + 560 * u, 700 * u, false, false, u, dw, dh, ox, oy)
+        }
+    }
+}
+
+/** How the case is right now: its pose, the lid, the tape in the lid's pocket and the track list's scroll. */
+data class CaseState(
+    val pose: Pose,
+    val lidDeg: Float = 0f,
+    val slide: Float = 0f,
+    val tapeInLid: Boolean = true,
+    val listScroll: Float = 0f,
+)
+
+/** Sizes of the track rows (the mock-up's big rows). */
+data class RowStyle(val rowH: Float, val textPx: Float, val headPx: Float)
+
+const val POCKET_Z = .42f
+
+/**
+ * Draws the clear cassette case in perspective: the front insert, the printed back insert with the track list, the
+ * spine, the clear edge, and when the lid swings open, its inside, the tray with its spindles and the tape in the
+ * lid's pocket. Every face is a flat picture projected onto the screen, painted back to front.
+ */
+class CaseRenderer(
+    private val album: Album,
+    private val art: Bitmap?,
+    private val pal: LabelPalette,
+    private val spine: Triple<Int, Int, Int>,     // spine background, accent, text (the rack's colours)
+    val g: CaseGeom,
+    private val now: Int,                          // the track playing from this album, or -1
+    tape: CassetteRenderer,
+) {
+    var tape: CassetteRenderer = tape
+    private val u = g.u
+    val cam = Camera(2400 * u, g.ox + g.dw / 2, g.oy + g.dh / 2)
+    val tl = g.bh - 44 * u
+    val ts = tl * Tape.H / Tape.W
+    val rows: RowStyle = if (g.flip) (if (g.portrait) RowStyle(104 * u, 36 * u, 46 * u) else RowStyle(84 * u, 27 * u, 34 * u)) else RowStyle(92 * u, 32 * u, 42 * u)
+
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val text = TextPaint(Paint.ANTI_ALIAS_FLAG)
+    /** A clean text pen: reset() alone leaves the last alignment behind, which pushed the spine's lines half off it. */
+    private fun pen() { text.reset(); text.isAntiAlias = true; text.textAlign = Paint.Align.LEFT; text.letterSpacing = 0f; text.alpha = 255 }
+    private val mx = Matrix()
+    private val blur: Bitmap? = art?.let { Bitmap.createScaledBitmap(soft(it), 24, 24, true) }
+
+    // the back insert's rows, laid out once
+    private val backInset = RectF(13 * u, 11 * u, 11 * u, 11 * u)     // left, top, right, bottom (hinge on the right seen from behind)
+    private val listTop: Float
+    private val listBottom: Float
+    private val rowTops = ArrayList<Float>()
+    private val rowLayouts = ArrayList<Any>()       // StaticLayout for a track, or a String for a SIDE header
+    val listHeight: Float
+    private val headLayout: StaticLayout
+
+    init {
+        val innerW = g.bw - backInset.left - backInset.right - 28 * u
+        text.typeface = Fonts.cond(700); text.textSize = rows.headPx
+        headLayout = StaticLayout.Builder.obtain(album.title, 0, album.title.length, TextPaint(text), (innerW - 90 * u).toInt().coerceAtLeast(10))
+            .setMaxLines(2).setEllipsize(TextUtils.TruncateAt.END).setLineSpacing(0f, 1.05f).setIncludePad(false).build()
+        listTop = backInset.top + 16 * u + headLayout.height + 24 * u
+        listBottom = g.bh - backInset.bottom - 44 * u
+        val multi = album.tracks.any { it.disc > 1 }
+        var y = 0f; var lastDisc = 0
+        val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Fonts.cond(600); textSize = rows.textPx }
+        val titleW = (innerW - rows.textPx * 1.5f - 32 * u - rows.textPx * 2.4f).toInt().coerceAtLeast(10)
+        album.tracks.forEachIndexed { i, t ->
+            if (multi && t.disc != lastDisc) {
+                lastDisc = t.disc
+                rowTops += y; rowLayouts += "SIDE ${'A' + (t.disc - 1).coerceIn(0, 25)}"; y += 46 * u
+            }
+            val l = StaticLayout.Builder.obtain(t.title, 0, t.title.length, tp, titleW).setMaxLines(3).setEllipsize(TextUtils.TruncateAt.END)
+                .setLineSpacing(0f, 1.12f).setIncludePad(false).setAlignment(Layout.Alignment.ALIGN_NORMAL).build()
+            rowTops += y; rowLayouts += Pair(i, l)
+            y += maxOf(rows.rowH, l.height + 16 * u)
+        }
+        listHeight = y
+    }
+
+    val maxScroll get() = (listHeight - (listBottom - listTop)).coerceAtLeast(0f)
+
+    private fun soft(b: Bitmap) = if (b.config == Bitmap.Config.HARDWARE) b.copy(Bitmap.Config.ARGB_8888, false) else b
+
+    // ---------- the parts, as matrices ----------
+    fun box(s: CaseState): M4 = M4.translate(g.cx, g.cy) * s.pose.matrix()
+    private fun lid(s: CaseState): M4 =
+        M4.translate(-g.bw / 2, 0f) * M4.translate(0f, 0f, g.bt / 2) * M4.rotY(s.lidDeg) * M4.translate(g.bw / 2, 0f)
+    fun frontM(s: CaseState) = box(s) * lid(s)
+    fun backM(s: CaseState) = box(s) * M4.rotY(180f) * M4.translate(0f, 0f, g.bt / 2)
+    /** The tape in the lid's pocket: a [tl] × [ts] face (the tape lying on its side, its front towards the lid's inside). */
+    fun tapeM(s: CaseState) = frontM(s) * M4.translate(s.slide, 0f, -g.bt * POCKET_Z) * M4.rotZ(90f) * M4.rotY(180f)
+
+    private class Face(val m: M4, val w: Float, val h: Float, val draw: (Canvas, Float, Float) -> Unit)
+
+    fun draw(c: Canvas, s: CaseState, alpha: Float = 1f) {
+        val b = box(s)
+        val faces = listOf(
+            Face(frontM(s), g.bw, g.bh) { cv, w, h -> front(cv, w, h) },
+            Face(frontM(s) * M4.rotY(180f), g.bw, g.bh) { cv, w, h -> lidInner(cv, w, h) },
+            Face(backM(s), g.bw, g.bh) { cv, w, h -> back(cv, w, h, s.listScroll) },
+            Face(b * M4.rotY(-90f) * M4.translate(0f, 0f, g.bw / 2), g.bt, g.bh) { cv, w, h -> side(cv, w, h) },
+            Face(b * M4.rotY(90f) * M4.translate(0f, 0f, g.bw / 2), g.bt, g.bh) { cv, w, h -> rside(cv, w, h) },
+            Face(b * M4.translate(0f, 0f, -g.bt / 2 + 4 * u), g.bw, g.bh) { cv, w, h -> tray(cv, w, h) },
+        ) + (if (s.tapeInLid) listOf(Face(tapeM(s), tl, ts) { cv, w, h -> drawTape(cv, w, h) }) else emptyList())
+
+        // the case's soft shadow on whatever's behind it
+        val big = cam.quad(frontM(s), g.bw, g.bh)?.takeIf { facesYou(it) } ?: cam.quad(backM(s), g.bw, g.bh)
+        if (big != null) {
+            val p = Path().apply { moveTo(big[0], big[1] + 30 * u); for (i in 1..3) lineTo(big[i * 2], big[i * 2 + 1] + 30 * u); close() }
+            paint.reset(); paint.isAntiAlias = true; paint.color = 0x000000; paint.alpha = (150 * alpha).toInt()
+            paint.maskFilter = BlurMaskFilter(40 * u, BlurMaskFilter.Blur.NORMAL)
+            c.drawPath(p, paint); paint.maskFilter = null
+        }
+
+        val visible = faces.mapNotNull { f -> cam.quad(f.m, f.w, f.h)?.takeIf { facesYou(it) }?.let { q -> f to q } }
+            .sortedBy { (f, _) -> f.m.apply(0f, 0f).z }
+        val layer = if (alpha < 1f) c.saveLayerAlpha(null, (255 * alpha).toInt()) else -1
+        for ((f, q) in visible) {
+            mx.setPolyToPoly(floatArrayOf(0f, 0f, f.w, 0f, f.w, f.h, 0f, f.h), 0, q, 0, 4)
+            c.save(); c.concat(mx); f.draw(c, f.w, f.h); c.restore()
+        }
+        if (layer >= 0) c.restoreToCount(layer)
+    }
+
+    // ---------- the faces ----------
+    private fun plastic(c: Canvas, w: Float, h: Float, mirror: Boolean) {
+        val r = 6 * u
+        paint.reset(); paint.isAntiAlias = true
+        paint.shader = LinearGradient(0f, 0f, w, h, intArrayOf(0x24FFFFFF, 0x05FFFFFF, 0x14FFFFFF), floatArrayOf(0f, .4f, 1f), Shader.TileMode.CLAMP)
+        c.drawRoundRect(0f, 0f, w, h, r, r, paint)
+        paint.shader = null
+    }
+
+    private fun gloss(c: Canvas, w: Float, h: Float, mirror: Boolean) {
+        val r = 6 * u
+        paint.reset(); paint.isAntiAlias = true
+        val (x0, x1) = if (mirror) w to 0f else 0f to w
+        paint.shader = LinearGradient(x0, 0f, x1, h * .55f, intArrayOf(0x38FFFFFF, 0x0FFFFFFF, 0, 0, 0x12FFFFFF, 0), floatArrayOf(0f, .18f, .3f, .7f, .85f, 1f), Shader.TileMode.CLAMP)
+        c.drawRoundRect(0f, 0f, w, h, r, r, paint)
+        paint.shader = LinearGradient(0f, 0f, w, 0f, intArrayOf(0x2EFFFFFF, 0, 0, 0x24FFFFFF), floatArrayOf(0f, .03f, .97f, 1f), Shader.TileMode.CLAMP)
+        c.drawRoundRect(0f, 0f, w, h, r, r, paint)
+        paint.shader = null
+        paint.style = Paint.Style.STROKE
+        paint.color = 0x1AD2E1EB; paint.strokeWidth = 9 * u
+        c.drawRoundRect(4.5f * u, 4.5f * u, w - 4.5f * u, h - 4.5f * u, r, r, paint)
+        paint.color = 0x59E6F0F5; paint.strokeWidth = 2 * u
+        c.drawRoundRect(u, u, w - u, h - u, r, r, paint)
+        paint.style = Paint.Style.FILL
+    }
+
+    private fun nubs(c: Canvas, w: Float, h: Float, right: Boolean) {
+        paint.reset(); paint.isAntiAlias = true; paint.color = 0x59DCE6EB
+        val x = if (right) w - 8 * u else -2 * u
+        c.drawRoundRect(x, 40 * u, x + 10 * u, 66 * u, 3 * u, 3 * u, paint)
+        c.drawRoundRect(x, h - 66 * u, x + 10 * u, h - 40 * u, 3 * u, 3 * u, paint)
+    }
+
+    /** The front: the insert (the art uncropped, then the artist and album on a colour-matched card) behind clear plastic. */
+    private fun front(c: Canvas, w: Float, h: Float) {
+        plastic(c, w, h, false)
+        val card = RectF(11 * u, 11 * u, w - 13 * u, h - 11 * u)
+        paint.reset(); paint.color = pal.labelBg.argb()
+        c.drawRect(card, paint)
+        val a = art
+        var artBottom = card.top
+        if (a != null) {
+            val side = card.width()
+            val sc = min(side / a.width, side / a.height)
+            val dw = a.width * sc; val dh = a.height * sc
+            val dst = RectF(card.left + (side - dw) / 2, card.top + (side - dh) / 2, card.left + (side + dw) / 2, card.top + (side + dh) / 2)
+            paint.isFilterBitmap = true
+            c.drawBitmap(a, null, dst, paint)
+            artBottom = card.top + side
+        }
+        // the band: the artist large, the album small and spaced out
+        val mid = (artBottom + card.bottom) / 2
+        pen()
+        text.typeface = Fonts.cond(800); text.color = pal.acc.argb(); text.textAlign = Paint.Align.CENTER
+        text.textSize = w * .11f
+        while (text.measureText(album.artist) > card.width() - 32 * u && text.textSize > 12 * u) text.textSize -= u
+        if (a == null) {
+            c.drawText(album.artist, card.centerX(), card.centerY() - text.textSize * .2f, text)
+        } else c.drawText(album.artist, card.centerX(), mid - 4 * u, text)
+        text.typeface = Fonts.cond(600); text.color = pal.fg.argb(); text.textSize = w * .055f; text.letterSpacing = .14f
+        val alb = album.title.uppercase()
+        while (text.measureText(alb) > card.width() - 32 * u && text.textSize > 10 * u) text.textSize -= u * .5f
+        c.drawText(alb, card.centerX(), (if (a == null) card.centerY() + text.textSize * 1.6f else mid + text.textSize * 1.4f), text)
+        text.letterSpacing = 0f
+        gloss(c, w, h, false)
+        nubs(c, w, h, false)
+    }
+
+    /** The back: the printed insert behind the clear base, with the track list. Seen from behind, the hinge is on the right. */
+    private fun back(c: Canvas, w: Float, h: Float, scroll: Float) {
+        plastic(c, w, h, true)
+        val card = RectF(backInset.left, backInset.top, w - backInset.right, h - backInset.bottom)
+        paint.reset(); paint.color = pal.labelBg.argb(); c.drawRect(card, paint)
+        blur?.let {
+            c.save(); c.clipRect(card)
+            paint.isFilterBitmap = true; paint.alpha = 190
+            val ext = 30 * u
+            c.drawBitmap(it, null, RectF(card.left - ext, card.top - ext, card.right + ext, card.bottom + ext), paint)
+            paint.alpha = 255; paint.color = 0x99000000.toInt(); c.drawRect(card, paint)
+            c.restore()
+        }
+        // a thin rule round the edge
+        paint.reset(); paint.isAntiAlias = true; paint.style = Paint.Style.STROKE; paint.strokeWidth = u
+        paint.color = pal.acc.argb(.5f)
+        c.drawRect(card.left + 7 * u, card.top + 7 * u, card.right - 7 * u, card.bottom - 7 * u, paint)
+        paint.style = Paint.Style.FILL
+
+        val fg = pal.fg.argb()
+        val x0 = card.left + 14 * u + 10 * u; val x1 = card.right - 14 * u - 10 * u
+        // the heading: album and year, underlined
+        c.save(); c.translate(x0, card.top + 16 * u)
+        headLayout.paint.color = fg
+        headLayout.draw(c); c.restore()
+        pen(); text.typeface = Fonts.cond(700); text.textSize = 24 * u; text.letterSpacing = .1f
+        text.color = pal.fg.argb(.8f); text.textAlign = Paint.Align.RIGHT
+        c.drawText(album.year?.toString() ?: "", x1, card.top + 16 * u + rows.headPx * .9f, text)
+        paint.color = fg
+        val ruleY = card.top + 16 * u + headLayout.height + 10 * u
+        c.drawRect(x0 - 10 * u, ruleY, x1 + 10 * u, ruleY + 2 * u, paint)
+
+        // the rows, scrolled, clipped to the list
+        c.save(); c.clipRect(card.left, listTop, card.right, listBottom)
+        val chipR = rows.textPx * .72f * .75f
+        for (k in rowTops.indices) {
+            val top = listTop + rowTops[k] - scroll
+            if (top > listBottom) break
+            val item = rowLayouts[k]
+            if (item is String) {
+                pen(); text.typeface = Fonts.cond(700); text.textSize = 18 * u; text.letterSpacing = .3f
+                text.color = pal.fg.argb(.6f); c.drawText(item, x0, top + 32 * u, text); text.letterSpacing = 0f
+                continue
+            }
+            @Suppress("UNCHECKED_CAST") val pr = item as Pair<Int, StaticLayout>
+            val (i, l) = pr
+            val rh = maxOf(rows.rowH, l.height + 16 * u)
+            if (top + rh < listTop) continue
+            val t = album.tracks[i]
+            val cy = top + rh / 2
+            // the number in a coloured chip
+            paint.color = pal.acc.argb(); c.drawCircle(x0 + chipR, cy, chipR, paint)
+            pen(); text.typeface = Fonts.cond(700); text.textSize = rows.textPx * .72f
+            text.color = pal.labelBg.argb(); text.textAlign = Paint.Align.CENTER
+            c.drawText((if (t.no > 0) t.no else i + 1).toString(), x0 + chipR, cy + text.textSize * .35f, text)
+            // the title (wrapping), the playing one in the accent colour
+            l.paint.color = if (i == now) pal.acc.argb() else fg
+            c.save(); c.translate(x0 + chipR * 2 + 16 * u, cy - l.height / 2f); l.draw(c); c.restore()
+            text.typeface = Fonts.cond(600); text.textSize = rows.textPx * .8f; text.color = pal.fg.argb(.6f); text.textAlign = Paint.Align.RIGHT
+            c.drawText(mmss(t.durationMs), x1, cy + text.textSize * .35f, text)
+            paint.color = 0x2E7F7F7F; c.drawRect(x0, top + rh - u, x1, top + rh, paint)
+        }
+        c.restore()
+
+        // the foot: tracks and minutes
+        pen(); text.typeface = Fonts.cond(700); text.textSize = 15 * u; text.letterSpacing = .2f
+        text.color = pal.fg.argb(.7f)
+        val mins = album.durationMs / 60000
+        c.drawText("${album.tracks.size} TRACKS · $mins MIN", x0, card.bottom - 16 * u, text)
+        text.textAlign = Paint.Align.RIGHT
+        c.drawText(if (album.discs > 1) "${album.discs} SIDES" else "SIDE A", x1, card.bottom - 16 * u, text)
+        text.letterSpacing = 0f
+        gloss(c, w, h, true)
+        nubs(c, w, h, true)
+    }
+
+    /** The spine: the rack's spine, turned to run up the hinge edge. */
+    private fun side(c: Canvas, w: Float, h: Float) {
+        c.save()
+        c.translate(0f, h); c.rotate(-90f)        // now h long, w tall, reading left to right
+        val sw = h; val sh = w
+        paint.reset(); paint.isAntiAlias = true; paint.color = spine.first
+        c.drawRoundRect(0f, 0f, sw, sh, 4 * u, 4 * u, paint)
+        art?.let { a ->
+            val aw = sh * 1.15f
+            val sc = maxOf(aw / a.width, sh / a.height)
+            val src = Rect(((a.width - aw / sc) / 2).toInt().coerceAtLeast(0), ((a.height - sh / sc) / 2).toInt().coerceAtLeast(0), 0, 0)
+            src.right = (src.left + aw / sc).toInt().coerceAtMost(a.width); src.bottom = (src.top + sh / sc).toInt().coerceAtMost(a.height)
+            paint.isFilterBitmap = true
+            c.drawBitmap(a, src, RectF(0f, 0f, aw, sh), paint)
+        }
+        val tx = sh * 1.15f + 16 * u
+        pen(); text.typeface = Fonts.cond(800); text.color = spine.second
+        text.textSize = sh * .33f
+        val room = sw - tx - sh * .6f
+        while (text.measureText(album.artist) > room && text.textSize > 8 * u) text.textSize -= u
+        c.drawText(album.artist, tx, sh * .48f, text)
+        text.typeface = Fonts.cond(600); text.color = spine.third; text.textSize = sh * .19f; text.letterSpacing = .08f
+        c.save(); c.clipRect(tx, 0f, tx + room, sh)
+        c.drawText(album.title.uppercase(), tx, sh * .78f, text)
+        c.restore()
+        text.letterSpacing = 0f
+        album.year?.let {
+            text.textSize = sh * .15f; text.textAlign = Paint.Align.CENTER; text.alpha = 200
+            c.save(); c.translate(sw - sh * .3f, sh / 2); c.rotate(-90f); c.drawText(it.toString(), 0f, text.textSize * .35f, text); c.restore()
+        }
+        // the clear plastic over it
+        paint.reset(); paint.isAntiAlias = true
+        paint.shader = LinearGradient(0f, 0f, 0f, sh, intArrayOf(0x47FFFFFF, 0x0DFFFFFF, 0, 0, 0x1AFFFFFF), floatArrayOf(0f, .22f, .45f, .78f, 1f), Shader.TileMode.CLAMP)
+        c.drawRoundRect(0f, 0f, sw, sh, 4 * u, 4 * u, paint)
+        paint.shader = null; paint.style = Paint.Style.STROKE; paint.strokeWidth = 3 * u; paint.color = 0x38E1EBF0
+        c.drawRoundRect(1.5f * u, 1.5f * u, sw - 1.5f * u, sh - 1.5f * u, 4 * u, 4 * u, paint)
+        paint.style = Paint.Style.FILL
+        c.restore()
+    }
+
+    /** The open edge: just clear plastic, with the tape's dark edge showing through the middle. */
+    private fun rside(c: Canvas, w: Float, h: Float) {
+        paint.reset(); paint.isAntiAlias = true
+        paint.shader = LinearGradient(0f, 0f, w, 0f,
+            intArrayOf(0x47DCE8F0, 0x1FC8D4DC, 0x8C141416.toInt(), 0x8C141416.toInt(), 0x1FC8D4DC, 0x47DCE8F0),
+            floatArrayOf(0f, .18f, .3f, .62f, .74f, 1f), Shader.TileMode.CLAMP)
+        c.drawRoundRect(0f, 0f, w, h, 4 * u, 4 * u, paint)
+        paint.shader = null; paint.style = Paint.Style.STROKE; paint.strokeWidth = u; paint.color = 0x59E6F0F5
+        c.drawRoundRect(0f, 0f, w, h, 4 * u, 4 * u, paint)
+        paint.style = Paint.Style.FILL
+    }
+
+    /** The inside of the lid: the insert's plain back, seen through the plastic. */
+    private fun lidInner(c: Canvas, w: Float, h: Float) {
+        paint.reset(); paint.isAntiAlias = true; paint.color = pal.paper.argb()
+        c.drawRoundRect(0f, 0f, w, h, 6 * u, 6 * u, paint)
+        paint.shader = LinearGradient(0f, 0f, 0f, h, 0x38000000, 0x1A000000, Shader.TileMode.CLAMP)
+        c.drawRoundRect(0f, 0f, w, h, 6 * u, 6 * u, paint); paint.shader = null
+        paint.style = Paint.Style.STROKE; paint.strokeWidth = 9 * u; paint.color = 0x40D2E1EB
+        c.drawRoundRect(4.5f * u, 4.5f * u, w - 4.5f * u, h - 4.5f * u, 6 * u, 6 * u, paint)
+        paint.style = Paint.Style.FILL
+    }
+
+    /** The base inside: ribbed clear plastic and the two spindles the tape's hubs sit on. */
+    private fun tray(c: Canvas, w: Float, h: Float) {
+        paint.reset(); paint.isAntiAlias = true; paint.color = 0x29BECDD7
+        c.drawRoundRect(0f, 0f, w, h, 6 * u, 6 * u, paint)
+        paint.color = 0x0DFFFFFF
+        var y = 0f; while (y < h) { c.drawRect(0f, y, w, y + 2 * u, paint); y += 9 * u }
+        paint.style = Paint.Style.STROKE; paint.strokeWidth = 2 * u; paint.color = 0x4DE6F0F5
+        c.drawRoundRect(u, u, w - u, h - u, 6 * u, 6 * u, paint); paint.style = Paint.Style.FILL
+        val hx = w / 2 + ts * 4.7f / 63.8f; val hy = tl * 21.25f / 100.4f
+        for (sy in listOf(h / 2 - hy, h / 2 + hy)) {
+            paint.shader = RadialGradient(hx, sy, 15 * u, intArrayOf(0x59FFFFFF, 0x26C8D4DC, 0x40000000, 0), floatArrayOf(0f, .6f, .62f, .7f), Shader.TileMode.CLAMP)
+            c.drawCircle(hx, sy, 15 * u, paint); paint.shader = null
+            paint.color = 0xB3FFFFFF.toInt(); c.drawRoundRect(hx - 2.5f * u, sy - 12 * u, hx + 2.5f * u, sy + 12 * u, 2 * u, 2 * u, paint)
+        }
+    }
+
+    /** The tape itself, drawn by the player's own cassette renderer, squeezed into this face. */
+    private fun drawTape(c: Canvas, w: Float, h: Float) {
+        c.save()
+        c.scale(w / Tape.W, h / Tape.H)
+        tape.draw(c, 0L, 1L, 0L, p = 0f)
+        c.restore()
+    }
+
+    // ---------- touches ----------
+    /** Where a screen point lands on the back insert, in its own pixels; null if it's off it or the back isn't showing. */
+    fun onBack(s: CaseState, x: Float, y: Float): Pair<Float, Float>? {
+        val q = cam.quad(backM(s), g.bw, g.bh)?.takeIf { facesYou(it) } ?: return null
+        val m = Matrix(); m.setPolyToPoly(floatArrayOf(0f, 0f, g.bw, 0f, g.bw, g.bh, 0f, g.bh), 0, q, 0, 4)
+        val inv = Matrix(); if (!m.invert(inv)) return null
+        val p = floatArrayOf(x, y); inv.mapPoints(p)
+        return if (p[0] in 0f..g.bw && p[1] in 0f..g.bh) p[0] to p[1] else null
+    }
+
+    fun inList(py: Float) = py in listTop..listBottom
+
+    /** The track under a point on the back insert ([py] in its pixels). */
+    fun trackAt(py: Float, scroll: Float): Int? {
+        if (!inList(py)) return null
+        val y = py - listTop + scroll
+        for (k in rowTops.indices.reversed()) {
+            if (y >= rowTops[k]) return (rowLayouts[k] as? Pair<*, *>)?.first as? Int
+        }
+        return null
+    }
+
+    /** True when a screen point is on the case (either way round). */
+    fun hits(s: CaseState, x: Float, y: Float): Boolean {
+        val q = cam.quad(frontM(s), g.bw, g.bh)?.takeIf { facesYou(it) } ?: cam.quad(backM(s), g.bw, g.bh) ?: return false
+        val p = Path().apply { moveTo(q[0], q[1]); for (i in 1..3) lineTo(q[i * 2], q[i * 2 + 1]); close() }
+        val r = RectF(); p.computeBounds(r, true)
+        val reg = android.graphics.Region(); reg.setPath(p, android.graphics.Region(r.left.toInt(), r.top.toInt(), r.right.toInt(), r.bottom.toInt()))
+        return reg.contains(x.toInt(), y.toInt())
+    }
+
+    /** True when the front (not the back) is towards you. */
+    fun frontShowing(s: CaseState) = cam.quad(frontM(s), g.bw, g.bh)?.let { facesYou(it) } == true
+
+    fun release() { blur?.recycle() }
+
+    companion object {
+        fun mmss(ms: Long): String { val s = ms / 1000; return "%d:%02d".format(s / 60, s % 60) }
+    }
+}

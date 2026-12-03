@@ -71,7 +71,7 @@ android {
                 it.systemProperty("covers", rootProject.file("mockups/covers/fetched").absolutePath)
                 it.systemProperty("renders", layout.buildDirectory.dir("renders").get().asFile.absolutePath)
             } else {
-                it.exclude("**/RenderShots*")
+                it.exclude("**/RenderShots*"); it.exclude("**/CaseShots*")
             }
         }
     }

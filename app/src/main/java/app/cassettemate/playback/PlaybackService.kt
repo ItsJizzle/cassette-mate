@@ -18,6 +18,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -70,6 +71,15 @@ class PlaybackService : MediaSessionService() {
             if (player.mediaItemCount > 0) return@launch   // something was started meanwhile
             player.setMediaItems(album.toMediaItems(), r.index.coerceIn(0, album.tracks.size - 1), r.positionMs)
             player.prepare()
+            // The saved library can be out of date: after the card is taken out and put back, Android gives every
+            // file a new id, so the restored queue can't open. When the new scan comes in, rebuild it from that.
+            store.library.drop(1).collect { fresh ->
+                if (player.playerError == null) return@collect
+                val again = fresh.album(r.albumKey) ?: return@collect
+                val i = player.currentMediaItemIndex.coerceIn(0, again.tracks.size - 1)
+                player.setMediaItems(again.toMediaItems(), i, player.currentPosition.coerceAtLeast(0))
+                player.prepare()
+            }
         }
     }
 

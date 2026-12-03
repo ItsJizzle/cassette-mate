@@ -103,7 +103,7 @@ class CassetteRenderer(private val look: CassetteLook, private val pxPerMm: Floa
             drawPath(rr(8f, 12.5f, 84.4f, 30f, 3f), line)
             val half = Paint(line).alpha(line.alpha / 255f * .5f)
             drawCircle(HUB_L, HUB_Y, RF + .6f, half); drawCircle(HUB_R, HUB_Y, RF + .6f, half)
-            drawLine(14.5f, 49.6f, 85.9f, 49.6f, line); drawLine(10f, 54f, 90f, 54f, half)
+            drawLine(TRAP_TL, 49.6f, TRAP_TR, 49.6f, line); drawLine(10f, 54f, 90f, 54f, half)
             drawPath(rr(11f, 14f, 78.4f, 27f, 2f), fill(white(if (clear) .05f else .03f)))
         }
     }
@@ -130,12 +130,14 @@ class CassetteRenderer(private val look: CassetteLook, private val pxPerMm: Floa
         val rx = Tape.LX - .7f; val ry = Tape.LY - .7f; val rw = Tape.LW + 1.4f; val rh = Tape.LH + 1.4f
         drawPath(rr(rx, ry, rw, rh, 2.1f), fill(black(if (opaque) .06f else .04f)))
         drawPath(rr(rx, ry, rw, rh, 2.1f), stroke(recess(rx, ry, rw, rh), .42f))
-        // raised lower section and its head openings
-        drawPath(Path().apply { moveTo(14.5f, 49.6f); lineTo(85.9f, 49.6f); lineTo(80.9f, H); lineTo(19.5f, H); close() }, fill(det(.05f)))
-        drawLine(14.5f, 49.6f, 85.9f, 49.6f, stroke(white(if (light) .55f else .25f), .28f))
-        drawLine(14.5f, 49.85f, 85.9f, 49.85f, stroke(black(.35f), .2f))
-        stroke(black(.3f), .3f).let { drawLine(14.5f, 49.6f, 19.5f, H, it); drawLine(85.9f, 49.6f, 80.9f, H, it) }
-        drawLine(14.8f, 49.8f, 19.8f, H, stroke(white(.2f), .15f))
+        // raised lower section and its head openings: narrow at the top, flaring out to the bottom edge, as on a real shell
+        drawPath(Path().apply { moveTo(TRAP_TL, 49.6f); lineTo(TRAP_TR, 49.6f); lineTo(TRAP_BR, H); lineTo(TRAP_BL, H); close() }, fill(det(.05f)))
+        drawLine(TRAP_TL, 49.6f, TRAP_TR, 49.6f, stroke(white(if (light) .55f else .25f), .28f))
+        drawLine(TRAP_TL, 49.85f, TRAP_TR, 49.85f, stroke(black(.35f), .2f))
+        // light from the top left: the left slope catches it, the right one is in shade
+        drawLine(TRAP_TL + .2f, 49.8f, TRAP_BL + .2f, H, stroke(white(if (light) .45f else .22f), .18f))
+        stroke(black(.35f), .3f).let { drawLine(TRAP_TL, 49.6f, TRAP_BL, H, it); drawLine(TRAP_TR, 49.6f, TRAP_BR, H, it) }
+        drawLine(TRAP_TR - .2f, 49.8f, TRAP_BR - .2f, H, stroke(black(.25f), .2f))
         fill(hex("#0b0b0c")).alpha(.85f).let { drawPath(rr(22.6f, 53f, 2f, 2f, .3f), it); drawPath(rr(75.8f, 53f, 2f, 2f, .3f), it) }
         // moulded edges: light catches the top, shadow under the bottom
         drawPath(rr(.3f, .3f, W - .6f, H - .6f, 2.95f), stroke(linBox(0f, 0f, W, H, 0f, 0f, .3f, 1f, 0f to white(.55f), .5f to white(.08f), 1f to black(.45f)), .55f))
@@ -171,7 +173,7 @@ class CassetteRenderer(private val look: CassetteLook, private val pxPerMm: Floa
         restoreToCount(s)
         drawPath(labelPath, stroke(black(.4f), .16f))
         drawPath(stadium(HUB_L, HUB_R, HUB_Y, 8.05f), stroke(white(.28f), .1f))
-        Tape.SCREWS.forEachIndexed { i, (x, y) -> if (i == Tape.LIST_SCREW) listScrew(x, y) else screw(x, y) }
+        Tape.SCREWS.forEachIndexed { i, (x, y) -> if (i == Tape.LIST_SCREW) listScrew(x, y) else screw(x, y, SCREW_TURNS[i]) }
         restoreToCount(s0)
         drawPath(rr(.1f, .1f, W - .2f, H - .2f, 3.15f), stroke(black(.65f), .22f))
     }
@@ -179,23 +181,57 @@ class CassetteRenderer(private val look: CassetteLook, private val pxPerMm: Floa
     private fun recess(l: Float, t: Float, w: Float, h: Float) =
         linBox(l, t, w, h, 0f, 0f, .2f, 1f, 0f to black(.55f), .5f to black(.15f), 1f to white(.35f))
 
-    private fun Canvas.sink(r: Float) = drawCircle(0f, 0f, r, fill(rad(0f, 0f, r, .6f to black(.5f), 1f to black(0f))))
-    private fun screwHead(r: Float) = fill(radBox(0f, 0f, r, .35f, .3f, .5f, 0f to hex("#fafaf8"), .55f to hex("#b0b1ae"), 1f to hex("#5e5f5e")))
+    /**
+     * The counterbore a screw sits down in: a dark hole whose wall is in shade on the top left and lit on the bottom
+     * right (light comes from the top left), with the moulding's lip catching the light the other way round.
+     */
+    private fun Canvas.bore(r: Float) {
+        drawCircle(0f, 0f, r, fill(black(if (opaque) .5f else .38f)))
+        drawCircle(0f, 0f, r, fill(lin(-r, -r, r, r, 0f to black(.55f), .55f to black(.15f), 1f to white(if (light) .22f else .12f))))
+        drawCircle(0f, 0f, r, stroke(lin(-r, -r, r, r, 0f to black(.6f), .5f to black(.2f), 1f to white(if (light) .7f else .4f)), .26f))
+    }
 
-    private fun Canvas.screw(x: Float, y: Float) = at(x, y) {
-        sink(2.15f)
-        drawCircle(0f, 0f, 1.55f, screwHead(1.55f)); drawCircle(0f, 0f, 1.55f, stroke(black(.5f), .12f))
-        stroke(hex("#2a2a2c"), .34f).round().let { drawLine(-.85f, 0f, .85f, 0f, it); drawLine(0f, -.85f, 0f, .85f, it) }
-        stroke(white(.35f), .1f).let { drawLine(-.85f, .12f, .85f, .12f, it); drawLine(.12f, -.85f, .12f, .85f, it) }
+    /** The head's own shadow, thrown on the bottom of the bore below and to the right of it. */
+    private fun Canvas.headShadow(r: Float) = drawCircle(.22f, .26f, r, fill(black(.55f)).blur(.18f))
+
+    /** A domed pan head down in its hole: the bore's rim shades its top left edge. */
+    private fun Canvas.panHead(r: Float) {
+        drawCircle(0f, 0f, r, fill(radBox(0f, 0f, r, .36f, .32f, .62f, 0f to hex("#e9eae6"), .45f to hex("#a3a4a0"), .85f to hex("#5d5e5c"), 1f to hex("#3a3b3a"))))
+        drawCircle(0f, 0f, r, fill(lin(-r, -r, 0f, 0f, 0f to black(.4f), 1f to black(0f))))
+        drawCircle(0f, 0f, r, stroke(black(.55f), .1f))
+        drawCircle(0f, 0f, r - .14f, stroke(lin(-r, -r, r, r, 0f to white(0f), .55f to white(0f), 1f to white(.35f)), .08f))
+    }
+
+    /** A Phillips cross: four slots that taper to a cone in the middle, the far walls catching a little light. */
+    private fun Canvas.phillips(arm: Float, w: Float) {
+        val slot = Path().apply {
+            moveTo(0f, -w / 2); lineTo(arm - w / 2, -w / 2); quadTo(arm, -w / 2, arm, 0f); quadTo(arm, w / 2, arm - w / 2, w / 2); lineTo(0f, w / 2); close()
+        }
+        val dark = fill(hex("#151516")); val lit = stroke(white(.38f), .05f)
+        for (k in 0 until 4) at(0f, 0f, k * 90f) {
+            drawPath(slot, dark)
+            drawLine(w * .9f, w * .42f, arm - w * .4f, w * .42f, lit)
+        }
+        drawCircle(0f, 0f, w * .85f, fill(rad(0f, 0f, w * .85f, 0f to hex("#000000"), .7f to hex("#151516"), 1f to hex("#2a2a2b"))))
+    }
+
+    private fun Canvas.screw(x: Float, y: Float, turn: Float) = at(x, y) {
+        bore(2.15f)
+        headShadow(1.38f)
+        panHead(1.38f)
+        at(0f, 0f, turn) { phillips(.88f, .28f) }
     }
 
     /** The track-list screw: a red anodised washer, three lines cut in its head. The lines stay level when upright. */
     private fun Canvas.listScrew(x: Float, y: Float) = at(x, y) {
-        sink(2.3f)
-        drawCircle(0f, 0f, 2.02f, fill(radBox(0f, 0f, 2.02f, .35f, .3f, .5f, 0f to hex("#ff9a6a"), .55f to hex("#d4391a"), 1f to hex("#6e1606"))))
-        drawCircle(0f, 0f, 2.02f, stroke(black(.55f), .1f))
-        drawCircle(0f, 0f, 1.86f, stroke(white(.35f), .08f).apply { pathEffect = DashPathEffect(floatArrayOf(2.2f, 9.5f), 0f) })
-        drawCircle(0f, 0f, 1.42f, screwHead(1.42f)); drawCircle(0f, 0f, 1.42f, stroke(black(.55f), .11f))
+        bore(2.3f)
+        headShadow(1.98f)
+        drawCircle(0f, 0f, 1.98f, fill(radBox(0f, 0f, 1.98f, .35f, .3f, .5f, 0f to hex("#ff9a6a"), .55f to hex("#d4391a"), 1f to hex("#6e1606"))))
+        drawCircle(0f, 0f, 1.98f, fill(lin(-1.98f, -1.98f, 0f, 0f, 0f to black(.35f), 1f to black(0f))))
+        drawCircle(0f, 0f, 1.98f, stroke(black(.55f), .1f))
+        drawCircle(0f, 0f, 1.82f, stroke(white(.35f), .08f).apply { pathEffect = DashPathEffect(floatArrayOf(2.2f, 9.5f), 0f) })
+        headShadow(1.34f)
+        panHead(1.34f)
         at(0f, 0f, if (upright) -90f else 0f) {
             stroke(hex("#2a2a2c"), .22f).round().let { p -> for (yy in listOf(-.48f, 0f, .48f)) drawLine(-.72f, yy, .72f, yy, p) }
             stroke(white(.4f), .06f).let { p -> for (yy in listOf(-.37f, .11f, .59f)) drawLine(-.72f, yy, .72f, yy, p) }
@@ -315,5 +351,14 @@ class CassetteRenderer(private val look: CassetteLook, private val pxPerMm: Floa
     companion object {
         /** Where the track-list screw is, for hit testing (millimetres). */
         val listScrewAt get() = Tape.SCREWS[Tape.LIST_SCREW]
+
+        // the raised lower section's corners (mm): narrower at the top, wider where it meets the bottom edge
+        private const val TRAP_TL = 19.5f
+        private const val TRAP_TR = 80.9f
+        private const val TRAP_BL = 14.5f
+        private const val TRAP_BR = 85.9f
+
+        /** Each screw was driven home at its own angle, so the crosses don't all line up. */
+        private val SCREW_TURNS = floatArrayOf(17f, 62f, -24f, 38f, 8f)
     }
 }

@@ -87,6 +87,8 @@ import kotlin.math.min
 /** How long the head plate takes to rise into the cassette, and how far below it starts (clear of the openings). */
 private const val HEAD_MS = 560
 private const val HEAD_DROP_MM = 7f
+/** Where the head rests while paused: backed off the tape, but not right down. */
+private const val HEAD_PAUSED = .62f
 /** A single tap waits this long in case it's the start of a double-tap. */
 private const val TAP_WAIT = 260L
 /** Winding speed with FF/REW held, times normal speed. */
@@ -101,7 +103,7 @@ private val LID_OPENING = CubicBezierEasing(.4f, 0f, .6f, 1f)
 private val LID_SHUTTING = CubicBezierEasing(.5f, 0f, .3f, 1.12f)
 
 /** Which label style each album uses, remembered between runs. */
-private class LabelMemory(ctx: Context) {
+internal class LabelMemory(ctx: Context) {
     private val prefs = ctx.getSharedPreferences("labels", Context.MODE_PRIVATE)
     fun get(album: String) = LabelLayout.entries.getOrElse(prefs.getInt(album, 0)) { LabelLayout.ART_SMART }
     fun set(album: String, l: LabelLayout) = prefs.edit().putInt(album, l.ordinal).apply()
@@ -130,7 +132,7 @@ else LabelText(
 )
 
 /** The label for the own player: everything from the library, which knows more than the session does. */
-private fun ownLabelText(album: Album, index: Int): LabelText {
+internal fun ownLabelText(album: Album, index: Int): LabelText {
     val t = album.tracks[index]
     return LabelText(
         title = t.title,
@@ -150,7 +152,8 @@ private fun ownLabelText(album: Album, index: Int): LabelText {
  * swipe left/right on the cassette skips tracks.
  */
 @Composable
-fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, covered: Boolean = false, onMenu: () -> Unit, onLibrary: () -> Unit) {
+fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, covered: Boolean = false, hideTape: Boolean = false,
+                 onMenu: () -> Unit, onLibrary: () -> Unit, onCase: (Album) -> Unit = {}) {
     val ctx = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val memory = remember { LabelMemory(ctx) }
@@ -158,6 +161,9 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
     // the own player: the album straight from the library (full-size art, year, disc), found by the track's id
     val ownHit = if (info?.own == true) info.mediaId?.toLongOrNull()?.let { library.find(it) } else null
     val ownAlbum = ownHit?.first
+    // the keys and the screw keep the handlers they were first given, so they read the album through this
+    val ownAlbumNow = rememberUpdatedState(ownAlbum)
+    val onCaseNow = rememberUpdatedState(onCase)
     val albumKey = ownAlbum?.key ?: "${info?.albumArtist ?: info?.artist}|${info?.album}"
     var layout by remember(albumKey) { mutableStateOf(memory.get(albumKey)) }
     val text = if (ownHit != null) ownLabelText(ownHit.first, ownHit.second) else labelText(info)
@@ -190,21 +196,8 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
             n.scale(s, s)
             n.translate(-Tape.W / 2, -Tape.H / 2)
         }
-        // the head plate rises into the cassette when the app opens and whenever a new tape goes in: a lever-like
-        // push up, a hard stop with a small clunk (and a haptic tick), then it settles
+        // the head plate: 1 is right up in the cassette, against the tape; 0 is down clear of it
         val headIn = remember { Animatable(0f) }
-        LaunchedEffect(albumKey) {
-            headIn.snapTo(0f)
-            delay(220)
-            launch { delay((HEAD_MS * .76f).toLong()); haptic.performHapticFeedback(HapticFeedbackType.LongPress) }
-            headIn.animateTo(1f, keyframes {
-                durationMillis = HEAD_MS
-                0f at 0 using FastOutLinearInEasing
-                1f at (HEAD_MS * .76f).toInt() using LinearOutSlowInEasing
-                .93f at (HEAD_MS * .87f).toInt() using FastOutSlowInEasing
-                1f at HEAD_MS
-            })
-        }
 
         // the deck and the cassette's back half never move: one picture for both, so the GPU fills one layer less each frame
         val background = remember(deck, renderer) {
@@ -217,7 +210,7 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
         DisposableEffect(background) { onDispose { background.recycle() } }
 
         val playing = info?.isPlaying == true
-        // the screen stays on while the cassette is showing and music plays (Jay's choice); paused, the normal timeout applies
+        // the screen stays on while the cassette is showing and music plays (a setting); paused, the normal timeout applies
         val view = LocalView.current
         val screenOn = remember { ctx.getSharedPreferences("ui", Context.MODE_PRIVATE).getBoolean("screenOn", true) }
         DisposableEffect(playing, screenOn) {
@@ -226,6 +219,40 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
         }
         val paused = info?.stateCode == PlaybackState.STATE_PAUSED
         val scope = rememberCoroutineScope()
+        // The head follows the transport, as on a real deck, whichever player and whatever pressed the button:
+        // playing, it's up against the tape; paused, it backs off a little (head and pinch roller off the tape);
+        // stopped, or with the tape ejected, it drops right down. A new tape starts with it down.
+        var stopped by remember { mutableStateOf(false) }
+        var ejected by remember { mutableStateOf(false) }
+        LaunchedEffect(playing) { if (playing) { stopped = false; ejected = false } }
+        val headTarget = when {
+            hideTape -> 0f   // the tape is still on its way in from the case
+            playing -> 1f
+            ejected || stopped -> 0f
+            paused -> HEAD_PAUSED
+            else -> 0f
+        }
+        var headTape by remember { mutableStateOf<String?>(null) }
+        LaunchedEffect(albumKey, headTarget) {
+            if (headTape != albumKey) { headTape = albumKey; headIn.snapTo(0f); delay(220) }
+            if (headTarget == 1f) {
+                if (headIn.value >= 1f) return@LaunchedEffect
+                // a lever-like push up, a hard stop with a small clunk (and a haptic tick), then it settles
+                val from = headIn.value
+                val ms = (HEAD_MS * (1f - from * .5f)).toInt()
+                launch { delay((ms * .76f).toLong()); haptic.performHapticFeedback(HapticFeedbackType.LongPress) }
+                headIn.animateTo(1f, keyframes {
+                    durationMillis = ms
+                    from at 0 using FastOutLinearInEasing
+                    1f at (ms * .76f).toInt() using LinearOutSlowInEasing
+                    .93f at (ms * .87f).toInt() using FastOutSlowInEasing
+                    1f at ms
+                })
+            } else {
+                // it falls back under its spring: quicker the further it goes
+                headIn.animateTo(headTarget, tween(if (headTarget == 0f) 320 else 220, easing = FastOutSlowInEasing))
+            }
+        }
         val ui = remember { ctx.getSharedPreferences("ui", Context.MODE_PRIVATE) }
         var keyStyle by remember { mutableStateOf(KeyStyle.entries.getOrElse(ui.getInt("keys", 0)) { KeyStyle.DECK }) }
         var lid by remember { mutableIntStateOf(ui.getInt("lid", 0).coerceIn(0, LIDS.size - 1)) }
@@ -301,23 +328,12 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
             val w = 200f * u / s; val h = 28f * u / s; val bottom = Tape.H / 2 + fh / s / 2
             return RectF(Tape.W / 2 - w / 2, bottom - h, Tape.W / 2 + w / 2, bottom)
         }
-        fun raiseHead() = scope.launch {
-            launch { delay((HEAD_MS * .76f).toLong()); haptic.performHapticFeedback(HapticFeedbackType.LongPress) }
-            headIn.animateTo(1f, keyframes {
-                durationMillis = HEAD_MS
-                headIn.value at 0 using FastOutLinearInEasing
-                1f at (HEAD_MS * .76f).toInt() using LinearOutSlowInEasing
-                .93f at (HEAD_MS * .87f).toInt() using FastOutSlowInEasing
-                1f at HEAD_MS
-            })
-        }
         // Key and tap handlers can be kept from an earlier frame (the keys hold on to them), so they ask the
         // watcher for the player's state at the moment of the press rather than use what was on screen then.
         fun live() = watcher.state.value.active
         fun play() {
             val pkg = live()?.pkg ?: return
-            if (headIn.targetValue < 1f) raiseHead()   // after EJECT, the head goes back in first
-            watcher.send(pkg, Transport.PLAY)
+            watcher.send(pkg, Transport.PLAY)   // the head goes up when the player says it's playing
         }
         fun togglePlay() {
             val now = live() ?: return
@@ -338,6 +354,7 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
                 Key.PAUSE -> if (now.isPlaying) watcher.send(pkg, Transport.PAUSE) else if (now.stateCode == PlaybackState.STATE_PAUSED) play()
                 Key.STOP -> {
                     watcher.send(pkg, Transport.STOP)
+                    stopped = true
                     // the packs wind back to the start
                     val from = now.positionNow().toFloat()
                     scope.launch { animate(from, 0f, animationSpec = tween(450)) { v, _ -> shownPos = v }; delay(600); shownPos = -1f }
@@ -349,11 +366,10 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
                     keysOpen = false
                     // a shut lid swings open first, then the head drops away
                     val wait = if (lidShut()) { setLidOpen(true); LID_MS - 80L } else 0L
-                    scope.launch {
-                        delay(wait)
-                        headIn.animateTo(0f, tween(320))
-                    }
-                    scope.launch { delay(wait + 360); onLibrary() }
+                    scope.launch { delay(wait); ejected = true }
+                    // the own player's tape comes out into its case; another player's, back to the library
+                    val own = ownAlbumNow.value
+                    scope.launch { delay(wait + 360); if (now.own && own != null) onCaseNow.value(own) else onLibrary() }
                 }
             }
         }
@@ -392,7 +408,11 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
             if (!lidShut() && hypot(p.x - sx, p.y - sy) < Tape.LIST_HIT) {
                 tapJob?.cancel(); lastTap = 0
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                say("Track list: coming with the case")
+                val p0 = live()
+                val own = ownAlbumNow.value
+                if (p0?.own == true && own != null) onCaseNow.value(own)
+                // following another player: its own app has the track list
+                else p0?.pkg?.let { ctx.packageManager.getLaunchIntentForPackage(it)?.let { i -> ctx.startActivity(i) } }
                 return
             }
             val now = android.os.SystemClock.uptimeMillis()
@@ -490,12 +510,14 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
             val pos = if (shownPos >= 0) shownPos.toLong() else info?.positionNow(now) ?: 0L
             drawIntoCanvas { c ->
                 val n = c.nativeCanvas
-                n.drawBitmap(background, 0f, 0f, null)
+                // while a tape flies in from its case, the deck is empty
+                if (hideTape) { val b0 = n.save(); toTapeFrame(n); deck.drawBody(n); n.restoreToCount(b0) }
+                else n.drawBitmap(background, 0f, 0f, null)
                 val sv = n.save()
                 toTapeFrame(n)
                 deck.drawHead(n, (1f - headIn.value) * HEAD_DROP_MM, overCassette = true)
                 deck.drawLed(n, playing)
-                renderer.draw(n, pos, dur, now, withBack = false)
+                if (!hideTape) renderer.draw(n, pos, dur, now, withBack = false)
                 val lr = lidR
                 if (lr != null) {
                     if (!lidAway()) lr.draw(n, LID_OPEN_DEG * lidA.value, 2600f * u / s)
