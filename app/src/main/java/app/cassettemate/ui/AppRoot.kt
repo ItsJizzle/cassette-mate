@@ -1,0 +1,261 @@
+package app.cassettemate.ui
+
+import android.content.ActivityNotFoundException
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.os.SystemClock
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.cassettemate.diag.Diagnostics
+import app.cassettemate.media.MediaListenerService
+import app.cassettemate.media.SessionInfo
+import app.cassettemate.media.SessionWatcher
+import app.cassettemate.media.Transport
+import app.cassettemate.media.ViewerState
+import app.cassettemate.media.stateName
+import kotlinx.coroutines.delay
+
+private val Bg = Color(0xFF0E0F11)
+private val Panel = Color(0xFF1A1B1F)
+private val Ink = Color(0xFFF1F2F4)
+private val Dim = Color(0xFF9A9DA3)
+private val Accent = Color(0xFFF2C200)
+
+@Composable
+fun AppRoot(watcher: SessionWatcher) {
+    MaterialTheme(colorScheme = darkColorScheme(primary = Accent, background = Bg, surface = Panel)) {
+        val state by watcher.state.collectAsState()
+        var tab by rememberSaveable { mutableIntStateOf(0) }
+        Column(Modifier.fillMaxSize().background(Bg).safeDrawingPadding().padding(16.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("CASSETTE MATE", color = Accent, fontWeight = FontWeight.Black, fontSize = 18.sp, letterSpacing = 3.sp)
+                Spacer(Modifier.width(12.dp))
+                TabButton("Viewer", tab == 0) { tab = 0 }
+                TabButton("Diagnostics", tab == 1) { tab = 1 }
+            }
+            Spacer(Modifier.height(12.dp))
+            when (tab) {
+                0 -> if (state.access) ViewerScreen(state, watcher) else AccessScreen()
+                else -> DiagnosticsScreen(state, watcher)
+            }
+        }
+    }
+}
+
+@Composable
+private fun TabButton(label: String, on: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.clip(RoundedCornerShape(10.dp)).background(if (on) Accent else Panel)
+            .clickable(onClick = onClick).padding(horizontal = 18.dp, vertical = 12.dp)
+    ) { Text(label, color = if (on) Color.Black else Ink, fontWeight = FontWeight.Bold, fontSize = 16.sp) }
+}
+
+/* ---------- step-by-step: let the app see other players ---------- */
+@Composable
+private fun AccessScreen() {
+    val ctx = LocalContext.current
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("Let Cassette Mate see what's playing", color = Ink, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        Text(
+            "To show and control music playing in Namida, HiByMusic or any other player, Android needs you to turn on " +
+                "\"notification access\" for Cassette Mate. It's only used to read the other player's track and send it " +
+                "play, pause and skip. Notifications themselves are never read or kept.",
+            color = Dim, fontSize = 15.sp,
+        )
+        Text("1. Tap the button below.\n2. Find Cassette Mate in the list and switch it on.\n3. Confirm with Allow, then press Back to return here.",
+            color = Ink, fontSize = 15.sp)
+        BigButton("Open notification access") { openListenerSettings(ctx) }
+    }
+}
+
+private fun openListenerSettings(ctx: Context) {
+    val list = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    if (Build.VERSION.SDK_INT < 30) { ctx.startActivity(list); return }
+    val detail = Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
+        .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, ComponentName(ctx, MediaListenerService::class.java).flattenToString())
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    try {
+        ctx.startActivity(detail)
+    } catch (e: ActivityNotFoundException) {
+        ctx.startActivity(list)
+    }
+}
+
+/* ---------- viewer: what the other player is playing, with its controls ---------- */
+@Composable
+private fun ViewerScreen(state: ViewerState, watcher: SessionWatcher) {
+    val s = state.active
+    if (s == null) {
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("Nothing is playing", color = Ink, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Text("Start an album in Namida or another player and it will show up here.", color = Dim, fontSize = 15.sp)
+        }
+        return
+    }
+    val ctx = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    val send = { t: Transport -> haptic.performHapticFeedback(HapticFeedbackType.LongPress); watcher.send(s.pkg, t) }
+    // swipe left for the next track, right for the previous one
+    var drag by remember { mutableStateOf(0f) }
+    Row(
+        Modifier.fillMaxSize().pointerInput(s.pkg) {
+            detectHorizontalDragGestures(
+                onDragStart = { drag = 0f },
+                onDragEnd = { if (drag < -120f) send(Transport.NEXT) else if (drag > 120f) send(Transport.PREVIOUS) },
+            ) { _, dx -> drag += dx }
+        },
+        horizontalArrangement = Arrangement.spacedBy(20.dp),
+    ) {
+        // tap the art to open the player that's playing
+        Box(
+            Modifier.fillMaxHeight().width(260.dp).clip(RoundedCornerShape(8.dp)).background(Panel)
+                .clickable { ctx.packageManager.getLaunchIntentForPackage(s.pkg)?.let { ctx.startActivity(it) } },
+            contentAlignment = Alignment.Center,
+        ) {
+            val art = s.art
+            if (art != null) Image(art.asImageBitmap(), contentDescription = "Album art", Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+            else Text("No art from\n${s.appLabel}", color = Dim, fontSize = 14.sp)
+        }
+        Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("${s.appLabel} · ${stateName(s.stateCode)}", color = Dim, fontSize = 13.sp)
+            Text(s.title ?: "Unknown title", color = Ink, fontSize = 26.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(s.artist ?: "Unknown artist", color = Accent, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(listOfNotNull(s.album, s.year.takeIf { it > 0 }?.toString(), s.trackNo.takeIf { it > 0 }?.let { "track $it" }).joinToString("  ·  "),
+                color = Ink.copy(alpha = .8f), fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.weight(1f))
+            val now by produceState(SystemClock.elapsedRealtime(), s) {
+                while (true) { value = SystemClock.elapsedRealtime(); delay(250) }
+            }
+            val pos = s.positionNow(now)
+            if (s.durationMs > 0) {
+                LinearProgressIndicator(progress = { (pos.toFloat() / s.durationMs).coerceIn(0f, 1f) }, Modifier.fillMaxWidth().height(6.dp), color = Accent, trackColor = Panel)
+            }
+            Text("${Diagnostics.time(pos)} / ${if (s.durationMs > 0) Diagnostics.time(s.durationMs) else "–"}", color = Dim, fontSize = 13.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                KeyButton(Glyph.PREV) { send(Transport.PREVIOUS) }
+                if (s.isPlaying) KeyButton(Glyph.PAUSE) { send(Transport.PAUSE) } else KeyButton(Glyph.PLAY) { send(Transport.PLAY) }
+                KeyButton(Glyph.STOP) { send(Transport.STOP) }
+                KeyButton(Glyph.NEXT) { send(Transport.NEXT) }
+            }
+        }
+    }
+}
+
+private enum class Glyph { PLAY, PAUSE, STOP, NEXT, PREV }
+
+@Composable
+private fun KeyButton(g: Glyph, onClick: () -> Unit) {
+    Box(
+        Modifier.size(width = 84.dp, height = 64.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFFD9DAD5)).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.size(30.dp)) {
+            val w = size.width
+            val h = size.height
+            val ink = Color(0xFF1F2023)
+            fun tri(x0: Float, x1: Float, pointRight: Boolean) {
+                val p = Path()
+                if (pointRight) { p.moveTo(x0, h * .15f); p.lineTo(x1, h / 2); p.lineTo(x0, h * .85f) }
+                else { p.moveTo(x1, h * .15f); p.lineTo(x0, h / 2); p.lineTo(x1, h * .85f) }
+                p.close(); drawPath(p, ink)
+            }
+            when (g) {
+                Glyph.PLAY -> tri(w * .2f, w * .85f, true)
+                Glyph.PAUSE -> { drawRect(ink, Offset(w * .2f, h * .15f), androidx.compose.ui.geometry.Size(w * .2f, h * .7f)); drawRect(ink, Offset(w * .6f, h * .15f), androidx.compose.ui.geometry.Size(w * .2f, h * .7f)) }
+                Glyph.STOP -> drawRect(ink, Offset(w * .2f, h * .2f), androidx.compose.ui.geometry.Size(w * .6f, h * .6f))
+                Glyph.NEXT -> { tri(0f, w * .5f, true); tri(w * .5f, w, true) }
+                Glyph.PREV -> { tri(0f, w * .5f, false); tri(w * .5f, w, false) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BigButton(label: String, onClick: () -> Unit) {
+    Button(onClick = onClick, Modifier.height(56.dp), colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color.Black)) {
+        Text(label, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+/* ---------- diagnostics: the report, a copy button, and permission shortcuts ---------- */
+@Composable
+private fun DiagnosticsScreen(state: ViewerState, watcher: SessionWatcher) {
+    val ctx = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    var refresh by remember { mutableIntStateOf(0) }
+    val askAudio = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { refresh++ }
+    val report = remember(state, refresh) { Diagnostics.report(ctx, state) }
+    var copied by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize()) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            BigButton(if (copied) "Copied ✓" else "Copy report") { clipboard.setText(AnnotatedString(report)); copied = true }
+            BigButton("Refresh") { watcher.start(); refresh++; copied = false }
+            if (!state.access) BigButton("Notification access") { openListenerSettings(ctx) }
+            if (!Diagnostics.hasAudioPermission(ctx)) BigButton("Allow reading music") { askAudio.launch(Diagnostics.audioPermission()) }
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(
+            report, color = Ink, fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHeight = 17.sp,
+            modifier = Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(8.dp)).background(Panel)
+                .verticalScroll(rememberScrollState()).padding(12.dp),
+        )
+    }
+}

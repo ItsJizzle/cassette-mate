@@ -1,0 +1,23 @@
+# Jay's reference photos and test art: never in the repo
+*.webp
+cassette artwork samples/
+mockups/covers/
+PROMPT.md
+
+# signing keys: never in the repo (they live in GitHub Actions secrets and Jay's backup)
+*.jks
+*.keystore
+*.p12
+signing/
+
+# build output and local tool files
+.gradle/
+build/
+app/build/
+local.properties
+.idea/
+*.iml
+.DS_Store
+.claude/
+captures/
+.kotlin/
