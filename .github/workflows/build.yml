@@ -51,6 +51,12 @@ jobs:
           CM_KEY_ALIAS: ${{ secrets.CM_KEY_ALIAS }}
         run: gradle --no-daemon testReleaseUnitTest assembleRelease -Pvn="${{ steps.ver.outputs.name }}" -Pvc="${{ steps.ver.outputs.code }}"
 
+      - name: Check it's signed with the release key
+        run: |
+          APKSIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner
+          "$APKSIGNER" verify --print-certs app/build/outputs/apk/release/app-release.apk | tee signer.txt
+          grep -qi "SHA-256 digest: 980a2a136449e7162cfd6e13fdf8e74805db9f252fd2929447075c93f8b697ad" signer.txt || { echo "::error::APK is not signed with the Cassette Mate release key"; exit 1; }
+
       - name: Name the APK
         run: |
           mkdir -p out
