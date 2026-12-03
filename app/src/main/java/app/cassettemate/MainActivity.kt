@@ -21,6 +21,7 @@ class MainActivity : ComponentActivity() {
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
         devOrientation()
+        devPlayer()
         watcher = SessionWatcher(applicationContext)
         setContent { AppRoot(watcher) }
     }
@@ -29,6 +30,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         devOrientation()
+        devPlayer()
     }
 
     /** Dev builds only: `am start ... --es orient port|land|auto` turns the app without touching the device's rotation setting. */
@@ -40,6 +42,25 @@ class MainActivity : ComponentActivity() {
             "auto" -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
             else -> return
         }
+    }
+
+    /**
+     * Dev builds only, for testing track changes without sitting through whole tracks:
+     * `--es player play|pause|next` and `--ei seekEnd N` (jump to N seconds before the track ends).
+     */
+    private fun devPlayer() {
+        if (!BuildConfig.APPLICATION_ID.endsWith(".dev")) return
+        val cmd = intent?.getStringExtra("player")
+        val end = intent?.getIntExtra("seekEnd", -1) ?: -1
+        if (cmd == null && end < 0) return
+        val f = app.cassettemate.playback.OwnPlayer.connect(this)
+        f.addListener({
+            val c = runCatching { f.get() }.getOrNull() ?: return@addListener
+            if (end >= 0 && c.duration > 0) c.seekTo(c.duration - end * 1000L)
+            when (cmd) { "play" -> c.play(); "pause" -> c.pause(); "next" -> c.seekToNextMediaItem() }
+            android.util.Log.i("CM.Dev", "player=$cmd seekEnd=$end → item ${c.currentMediaItemIndex} at ${c.currentPosition}/${c.duration}")
+        }, mainExecutor)
+        intent?.removeExtra("player"); intent?.removeExtra("seekEnd")
     }
 
     // follow other players only while we're on screen (no work in the background)

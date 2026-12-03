@@ -65,7 +65,22 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalDensity
 import app.cassettemate.diag.Diagnostics
+import app.cassettemate.library.Library
+import app.cassettemate.library.LibraryStore
+import app.cassettemate.library.Permissions
+import app.cassettemate.playback.AudioReport
+import app.cassettemate.playback.OwnPlayer
 import app.cassettemate.media.MediaListenerService
 import app.cassettemate.media.SessionInfo
 import app.cassettemate.media.SessionWatcher
@@ -83,11 +98,45 @@ private val Accent = Color(0xFFF2C200)
 @Composable
 fun AppRoot(watcher: SessionWatcher) {
     MaterialTheme(colorScheme = darkColorScheme(primary = Accent, background = Bg, surface = Panel)) {
+        val ctx = LocalContext.current
         val state by watcher.state.collectAsState()
+        val store = remember { LibraryStore.get(ctx) }
+        val library by store.library.collectAsState()
+        val libStatus by store.status.collectAsState()
+        var canRead by remember { mutableStateOf(Permissions.canReadMusic(ctx)) }
+        val askMusic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+            canRead = ok
+            store.refresh()
+            if (ok) OwnPlayer.connect(ctx)
+        }
+        // scan (or report the missing permission) and wake the own player, which puts back last time's album, paused
+        LaunchedEffect(Unit) { store.refresh(); if (canRead) OwnPlayer.connect(ctx) }
         // 0 = the cassette player (full screen), 1 = plain viewer, 2 = diagnostics
         var tab by rememberSaveable { mutableIntStateOf(0) }
-        if (tab == 0 && state.access) {
-            PlayerScreen(state, watcher, onMenu = { tab = 1 })
+        var libOpen by rememberSaveable { mutableStateOf(false) }
+        if (tab == 0 && (state.access || canRead)) {
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                val portrait = maxHeight > maxWidth
+                val u = with(LocalDensity.current) { minOf(maxWidth, maxHeight).toPx() } / 750f
+                PlayerScreen(state, watcher, library, covered = libOpen, onMenu = { tab = 1 }, onLibrary = { libOpen = true })
+                if (!libOpen && !library.isEmpty) RackPeek(
+                    library, portrait, u, Modifier.align(if (portrait) Alignment.BottomCenter else Alignment.CenterStart),
+                ) { libOpen = true }
+                AnimatedVisibility(
+                    libOpen,
+                    enter = if (portrait) slideInVertically(tween(480, easing = CubicBezierEasing(.16f, .84f, .3f, 1f))) { it }
+                    else slideInHorizontally(tween(480, easing = CubicBezierEasing(.16f, .84f, .3f, 1f))) { -it },
+                    exit = if (portrait) slideOutVertically(tween(380, easing = CubicBezierEasing(.45f, 0f, .7f, .6f))) { it }
+                    else slideOutHorizontally(tween(380, easing = CubicBezierEasing(.45f, 0f, .7f, .6f))) { -it },
+                ) {
+                    LibraryScreen(
+                        library, libStatus, state.active, state.active?.art,
+                        onPlay = { a -> OwnPlayer.playAlbum(ctx, a); libOpen = false },
+                        onClose = { libOpen = false },
+                        onAllow = { askMusic.launch(Permissions.music) },
+                    )
+                }
+            }
             return@MaterialTheme
         }
         Column(Modifier.fillMaxSize().background(Bg).safeDrawingPadding().padding(16.dp)) {
@@ -97,13 +146,48 @@ fun AppRoot(watcher: SessionWatcher) {
                 TabButton("Player", tab == 0) { tab = 0 }
                 TabButton("Viewer", tab == 1) { tab = 1 }
                 TabButton("Diagnostics", tab == 2) { tab = 2 }
+                Spacer(Modifier.weight(1f))
+                ScreenOnButton()
             }
             Spacer(Modifier.height(12.dp))
             when (tab) {
-                0, 1 -> if (state.access) ViewerScreen(state, watcher) else AccessScreen()
-                else -> DiagnosticsScreen(state, watcher)
+                0 -> WelcomeScreen(onMusic = { askMusic.launch(Permissions.music) })
+                1 -> if (state.access) ViewerScreen(state, watcher) else AccessScreen()
+                else -> DiagnosticsScreen(state, watcher, library)
             }
         }
+    }
+}
+
+/** The keep-the-screen-on setting (on by default): while music plays on the cassette, the screen doesn't time out. */
+@Composable
+private fun ScreenOnButton() {
+    val ctx = LocalContext.current
+    val ui = remember { ctx.getSharedPreferences("ui", Context.MODE_PRIVATE) }
+    var on by remember { mutableStateOf(ui.getBoolean("screenOn", true)) }
+    TabButton(if (on) "Screen stays on ✓" else "Screen stays on ✗", false) {
+        on = !on; ui.edit().putBoolean("screenOn", on).apply()
+    }
+}
+
+/* ---------- first run: play music here, or show another player ---------- */
+@Composable
+private fun WelcomeScreen(onMusic: () -> Unit) {
+    val ctx = LocalContext.current
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Welcome to Cassette Mate", color = Ink, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        Text("Cassette Mate can play your albums itself, or show what another player like Namida is playing. You can use both.",
+            color = Dim, fontSize = 15.sp)
+        Spacer(Modifier.height(4.dp))
+        Text("Play my music here", color = Accent, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Text("Allow Cassette Mate to read your music and audio files. It only reads them: nothing is ever changed, moved or deleted. " +
+            "Tap the button, then choose Allow.", color = Ink, fontSize = 15.sp)
+        BigButton("Allow reading music", onMusic)
+        Spacer(Modifier.height(4.dp))
+        Text("Show another player", color = Accent, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Text("Turn on notification access so the cassette can follow Namida, HiByMusic and others. Find Cassette Mate in the list, " +
+            "switch it on and confirm with Allow, then press Back.", color = Ink, fontSize = 15.sp)
+        BigButton("Open notification access") { openListenerSettings(ctx) }
     }
 }
 
@@ -258,12 +342,13 @@ private fun BigButton(label: String, onClick: () -> Unit) {
 
 /* ---------- diagnostics: the report, a copy button, and permission shortcuts ---------- */
 @Composable
-private fun DiagnosticsScreen(state: ViewerState, watcher: SessionWatcher) {
+private fun DiagnosticsScreen(state: ViewerState, watcher: SessionWatcher, library: Library) {
     val ctx = LocalContext.current
     val clipboard = LocalClipboardManager.current
     var refresh by remember { mutableIntStateOf(0) }
     val askAudio = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { refresh++ }
-    val report = remember(state, refresh) { Diagnostics.report(ctx, state) }
+    val audio by AudioReport.state.collectAsState()
+    val report = remember(state, refresh, library, audio) { Diagnostics.report(ctx, state, library, audio) }
     var copied by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

@@ -38,6 +38,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.produceState
+import app.cassettemate.library.Album
+import app.cassettemate.library.AlbumArt
+import app.cassettemate.library.Library
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -123,21 +129,42 @@ else LabelText(
     via = s.appLabel,
 )
 
+/** The label for the own player: everything from the library, which knows more than the session does. */
+private fun ownLabelText(album: Album, index: Int): LabelText {
+    val t = album.tracks[index]
+    return LabelText(
+        title = t.title,
+        artist = album.artist,
+        album = album.title,
+        year = album.year?.toString() ?: "",
+        side = 'A' + ((t.disc - 1).coerceIn(0, 25)),
+        trackNo = if (t.no > 0) t.no else index + 1,
+        trackCount = album.tracks.count { it.disc == t.disc },
+        via = "Cassette Mate",
+    )
+}
+
 /**
  * The playing screen: the inside of a personal player with the cassette in it, driven by whatever the
  * other player (Namida etc.) is playing. Tap plays/pauses, double-tap changes the label style,
  * swipe left/right on the cassette skips tracks.
  */
 @Composable
-fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, onMenu: () -> Unit) {
+fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, covered: Boolean = false, onMenu: () -> Unit, onLibrary: () -> Unit) {
     val ctx = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val memory = remember { LabelMemory(ctx) }
     val info = state.active
-    val albumKey = "${info?.albumArtist ?: info?.artist}|${info?.album}"
+    // the own player: the album straight from the library (full-size art, year, disc), found by the track's id
+    val ownHit = if (info?.own == true) info.mediaId?.toLongOrNull()?.let { library.find(it) } else null
+    val ownAlbum = ownHit?.first
+    val albumKey = ownAlbum?.key ?: "${info?.albumArtist ?: info?.artist}|${info?.album}"
     var layout by remember(albumKey) { mutableStateOf(memory.get(albumKey)) }
-    val text = labelText(info)
-    val art = info?.art
+    val text = if (ownHit != null) ownLabelText(ownHit.first, ownHit.second) else labelText(info)
+    val libArt by produceState<AlbumArt.Art?>(null, ownAlbum?.key) {
+        value = ownAlbum?.let { a -> withContext(Dispatchers.IO) { AlbumArt.load(a, 1600) } }
+    }
+    val art = if (ownAlbum != null) libArt?.bitmap ?: info?.art else info?.art
     val aKey = artKey(art)
     val look = remember(aKey, text, layout) { CassetteLook.from(art?.takeIf { !it.isRecycled }, text, layout) }
     var badge by remember { mutableStateOf<String?>(null) }
@@ -192,8 +219,9 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, onMenu: () -> Unit
         val playing = info?.isPlaying == true
         // the screen stays on while the cassette is showing and music plays (Jay's choice); paused, the normal timeout applies
         val view = LocalView.current
-        DisposableEffect(playing) {
-            view.keepScreenOn = playing
+        val screenOn = remember { ctx.getSharedPreferences("ui", Context.MODE_PRIVATE).getBoolean("screenOn", true) }
+        DisposableEffect(playing, screenOn) {
+            view.keepScreenOn = playing && screenOn
             onDispose { view.keepScreenOn = false }
         }
         val paused = info?.stateCode == PlaybackState.STATE_PAUSED
@@ -231,7 +259,7 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, onMenu: () -> Unit
         }
 
         var frame by remember { mutableLongStateOf(0L) }
-        val animate = (playing || renderer.marquees.isNotEmpty()) && !viewing   // nothing to draw under the viewer
+        val animate = (playing || renderer.marquees.isNotEmpty()) && !viewing && !covered   // nothing to draw under the viewer or the library
         LaunchedEffect(animate) { while (animate) withFrameMillis { frame = it } }
 
         fun say(t: String) { badge = t; badgeN++ }
@@ -325,7 +353,7 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, onMenu: () -> Unit
                         delay(wait)
                         headIn.animateTo(0f, tween(320))
                     }
-                    say("Ejected · the library comes later")
+                    scope.launch { delay(wait + 360); onLibrary() }
                 }
             }
         }
@@ -364,7 +392,7 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, onMenu: () -> Unit
             if (!lidShut() && hypot(p.x - sx, p.y - sy) < Tape.LIST_HIT) {
                 tapJob?.cancel(); lastTap = 0
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                say("Track list: coming with the library")
+                say("Track list: coming with the case")
                 return
             }
             val now = android.os.SystemClock.uptimeMillis()
@@ -387,7 +415,7 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, onMenu: () -> Unit
                 if (keysOpen) { if (dx > 0) keysOpen = false; return }
                 when {
                     start.x > wPx - 150 * u && dx < 0 -> keysOpen = true
-                    start.x < 150 * u && dx > 0 -> say("The library comes later")
+                    start.x < 150 * u && dx > 0 -> onLibrary()
                     tape && adx > 90 * u -> skip(if (dx < 0) 1 else -1)
                 }
                 return
@@ -395,7 +423,7 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, onMenu: () -> Unit
             when {
                 adx > 90 * u && adx > ady * 1.4f && start.x > 28 * u && start.x < wPx - 28 * u && tape -> skip(if (dx < 0) 1 else -1)
                 dy > 90 * u && ady > adx && start.y > 40 * u -> keysOpen = true
-                dy < -90 * u && ady > adx -> if (keysOpen) keysOpen = false else say("The library comes later")
+                dy < -90 * u && ady > adx -> if (keysOpen) keysOpen = false else onLibrary()
             }
         }
 
@@ -412,7 +440,8 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, onMenu: () -> Unit
             tapJob?.cancel(); lastTap = 0
             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
             val now = live()
-            if (now?.art != null) viewing = true else say("No artwork from ${now?.appLabel ?: "the player"}")
+            if (art != null) viewing = true
+            else say(if (now?.own == true) "No artwork in this album's folder or files" else "No artwork from ${now?.appLabel ?: "the player"}")
         }
 
         // the touch handler lives across recompositions, so it always calls the latest versions of these

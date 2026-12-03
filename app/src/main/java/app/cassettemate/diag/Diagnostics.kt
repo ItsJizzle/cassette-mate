@@ -10,7 +10,10 @@ import android.os.Build
 import android.view.Display
 import androidx.core.content.ContextCompat
 import app.cassettemate.BuildConfig
+import app.cassettemate.library.AlbumArt
+import app.cassettemate.library.Library
 import app.cassettemate.media.ViewerState
+import app.cassettemate.playback.AudioReport
 import app.cassettemate.media.stateName
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -25,13 +28,18 @@ object Diagnostics {
     fun hasAudioPermission(ctx: Context) =
         ContextCompat.checkSelfPermission(ctx, audioPermission()) == PackageManager.PERMISSION_GRANTED
 
-    fun report(ctx: Context, viewer: ViewerState): String = buildString {
+    fun report(ctx: Context, viewer: ViewerState, library: Library = Library.EMPTY, audio: AudioReport.State = AudioReport.State()): String = buildString {
         val now = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
         line("Cassette Mate diagnostics  ($now)")
         line("")
         section("App")
         kv("Version", "${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})")
-        kv("Mode", "Viewer (own player arrives in Phase 3)")
+        val act = viewer.active
+        kv("Mode", when {
+            act == null -> "Nothing playing"
+            act.own -> "Own player (Cassette Mate is playing the music)"
+            else -> "Viewer, following ${act.appLabel} (${act.pkg})"
+        })
 
         section("Device")
         kv("Model", "${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE})")
@@ -56,11 +64,47 @@ object Diagnostics {
             val ch = dev.channelCounts.takeIf { it.isNotEmpty() }?.joinToString("/") ?: "any"
             kv("  ${typeName(dev.type)}", "\"${dev.productName}\", rates $rates Hz, channels $ch")
         }
-        line("  (If the mixer rate differs from a file's rate, Android resamples it. Own playback checks this per file in Phase 3.)")
+        line("  (If the mixer rate differs from a file's rate, Android resamples it. See Own player below.)")
 
         section("Permissions")
         kv("Notification access (viewer)", if (viewer.access) "granted" else "NOT granted")
-        kv("Read music files", if (hasAudioPermission(ctx)) "granted" else "not granted yet (needed from Phase 3)")
+        kv("Read music files", if (hasAudioPermission(ctx)) "granted" else "not granted yet (needed for the library and own player)")
+
+        section("Library")
+        kv("Albums", "${library.albums.size} (${library.albums.sumOf { it.tracks.size }} tracks, ${library.artists.size} artists)")
+        val formats = library.albums.flatMap { it.tracks }.groupingBy { it.mime ?: "?" }.eachCount()
+        if (formats.isNotEmpty()) kv("Formats", formats.entries.sortedByDescending { it.value }.joinToString { "${it.key} × ${it.value}" })
+
+        section("Own player")
+        val hit = act?.takeIf { it.own }?.mediaId?.toLongOrNull()?.let { library.find(it) }
+        if (hit == null) line("  Not playing an album of its own right now.")
+        else {
+            val (album, i) = hit
+            val t = album.tracks[i]
+            kv("Album", "${album.artist} – ${album.title}${album.year?.let { " ($it)" } ?: ""}, track ${i + 1} of ${album.tracks.size}")
+            kv("File", t.path)
+            kv("File's own format", fileFormat(t.path, t.mime))
+            kv("Metadata", "Android's media index (title, artist, album, track, disc); year from the file's own tags")
+            val art = AlbumArt.load(album, 1600)
+            kv("Art", when (art.source) {
+                AlbumArt.Source.FOLDER -> "folder picture ${art.file} (${art.bitmap?.width} × ${art.bitmap?.height} px as shown)"
+                AlbumArt.Source.EMBEDDED -> "embedded in ${art.file} (${art.bitmap?.width} × ${art.bitmap?.height} px as shown)"
+                AlbumArt.Source.NONE -> "none: no cover picture in the folder and none in the file"
+            })
+        }
+        if (audio.fileMime != null) {
+            kv("File format", listOfNotNull(
+                audio.fileMime, audio.fileRate.takeIf { it > 0 }?.let { "$it Hz" }, audio.fileBits.takeIf { it > 0 }?.let { "$it-bit" },
+                audio.channels.takeIf { it > 0 }?.let { "$it ch" },
+            ).joinToString(", "))
+            kv("Decoder", audio.decoder ?: "?")
+            kv("Sent to Android", listOfNotNull(audio.outEncoding, audio.outRate.takeIf { it > 0 }?.let { "$it Hz" }, if (audio.offload) "offloaded" else null).joinToString(", "))
+            kv("Resampling", when (audio.resampled) {
+                true -> "YES: Android's mixer runs at ${audio.mixerRate} Hz, so it converts the ${audio.outRate} Hz stream"
+                false -> "no, the file's rate matches the mixer (${audio.mixerRate} Hz)"
+                null -> "unknown"
+            })
+        }
 
         section("Viewer")
         if (!viewer.access) {
@@ -87,6 +131,18 @@ object Diagnostics {
         }
         if (viewer.error != null) kv("Error", viewer.error)
     }
+
+    /** Rate and bit depth from the file itself (bit depth needs Android 12+). */
+    private fun fileFormat(path: String, mime: String?): String = runCatching {
+        val r = android.media.MediaMetadataRetriever()
+        try {
+            r.setDataSource(path)
+            val rate = if (Build.VERSION.SDK_INT >= 31) r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_SAMPLERATE) else null
+            val bits = if (Build.VERSION.SDK_INT >= 31) r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_BITS_PER_SAMPLE) else null
+            val kbps = r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toLongOrNull()?.div(1000)
+            listOfNotNull(mime, rate?.let { "$it Hz" }, bits?.takeIf { it != "0" }?.let { "$it-bit" }, kbps?.let { "$it kbps" }).joinToString(", ")
+        } finally { r.release() }
+    }.getOrDefault(mime ?: "?")
 
     fun time(ms: Long): String {
         val s = ms / 1000

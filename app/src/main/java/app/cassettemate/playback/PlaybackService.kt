@@ -1,0 +1,92 @@
+package app.cassettemate.playback
+
+import android.app.PendingIntent
+import android.content.Intent
+import androidx.annotation.OptIn
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.MediaSession
+import androidx.media3.session.MediaSessionService
+import app.cassettemate.MainActivity
+import app.cassettemate.library.LibraryStore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+
+/**
+ * The app's own player. Albums play gapless, keep going with the screen off (a foreground service with a
+ * notification, a wake lock while playing), pause when headphones are pulled out and for other apps' audio, and
+ * answer the side keys, headphone buttons and Bluetooth through their own media session.
+ */
+@OptIn(UnstableApi::class)
+class PlaybackService : MediaSessionService() {
+    private var session: MediaSession? = null
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
+    override fun onCreate() {
+        super.onCreate()
+        val player = ExoPlayer.Builder(this, HiResRenderers(this))
+            .setAudioAttributes(
+                AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),
+                /* handleAudioFocus = */ true,
+            )
+            .setHandleAudioBecomingNoisy(true)
+            .setWakeMode(C.WAKE_MODE_LOCAL)
+            .build()
+        player.addAnalyticsListener(AudioReport.listener(this))
+        val open = PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val s = MediaSession.Builder(this, player).setSessionActivity(open).build()
+        session = s
+        OwnSession.token.value = s.platformToken
+        restore(player)
+        player.addListener(object : Player.Listener {
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = Resume.save(this@PlaybackService, player)
+            override fun onIsPlayingChanged(isPlaying: Boolean) = Resume.save(this@PlaybackService, player)
+        })
+        // keep the place every few seconds while playing, so a crash or reboot loses little
+        scope.launch { while (isActive) { delay(10_000); if (player.isPlaying) Resume.save(this@PlaybackService, player) } }
+    }
+
+    /** Put back the album and place from last time, paused, once the library has loaded. */
+    private fun restore(player: ExoPlayer) {
+        val r = Resume.load(this) ?: return
+        scope.launch {
+            val store = LibraryStore.get(this@PlaybackService)
+            val lib = withTimeoutOrNull(5000) { store.library.first { !it.isEmpty } } ?: return@launch
+            val album = lib.album(r.albumKey) ?: return@launch
+            if (player.mediaItemCount > 0) return@launch   // something was started meanwhile
+            player.setMediaItems(album.toMediaItems(), r.index.coerceIn(0, album.tracks.size - 1), r.positionMs)
+            player.prepare()
+        }
+    }
+
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
+
+    // swiped away from recents: keep playing if music is playing, otherwise go
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        val p = session?.player
+        if (p == null || !p.playWhenReady || p.mediaItemCount == 0) stopSelf()
+    }
+
+    override fun onDestroy() {
+        session?.player?.let { Resume.save(this, it) }
+        scope.cancel()
+        OwnSession.token.value = null
+        session?.run { player.release(); release() }
+        session = null
+        super.onDestroy()
+    }
+}

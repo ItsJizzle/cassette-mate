@@ -1,0 +1,68 @@
+package app.cassettemate.playback
+
+import android.content.ComponentName
+import android.content.ContentUris
+import android.content.Context
+import android.net.Uri
+import android.provider.MediaStore
+import androidx.core.content.ContextCompat
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import app.cassettemate.library.Album
+import app.cassettemate.library.AlbumArt
+import com.google.common.util.concurrent.ListenableFuture
+import kotlinx.coroutines.flow.MutableStateFlow
+
+/** The own session's platform token, so the watcher can follow the own player like any other (in the same process). */
+object OwnSession {
+    val token = MutableStateFlow<android.media.session.MediaSession.Token?>(null)
+}
+
+/** The app's handle on its own player: starting albums. Play, pause and skip go through the session like any player's. */
+object OwnPlayer {
+    private var future: ListenableFuture<MediaController>? = null
+
+    /** Connect to the player service (it starts, and puts back last time's album, paused). */
+    fun connect(ctx: Context): ListenableFuture<MediaController> =
+        future?.takeUnless { it.isCancelled } ?: MediaController.Builder(
+            ctx.applicationContext, SessionToken(ctx.applicationContext, ComponentName(ctx.applicationContext, PlaybackService::class.java)),
+        ).buildAsync().also { future = it }
+
+    private fun withController(ctx: Context, block: (MediaController) -> Unit) {
+        val f = connect(ctx)
+        f.addListener({ runCatching { f.get() }.getOrNull()?.let(block) }, ContextCompat.getMainExecutor(ctx))
+    }
+
+    /** Play [album] from its [index]th track, straight through. */
+    fun playAlbum(ctx: Context, album: Album, index: Int = 0) = withController(ctx) { c ->
+        c.setMediaItems(album.toMediaItems(), index.coerceIn(0, album.tracks.size - 1), 0L)
+        c.repeatMode = Player.REPEAT_MODE_OFF
+        c.shuffleModeEnabled = false
+        c.prepare()
+        c.play()
+    }
+}
+
+/** The album as a queue. The media id is the track's MediaStore id, so the cassette can find the album again. */
+fun Album.toMediaItems(): List<MediaItem> {
+    val cover = AlbumArt.folderPictures(folder).firstOrNull()?.let { Uri.fromFile(it) }
+    return tracks.map { t ->
+        MediaItem.Builder()
+            .setMediaId(t.id.toString())
+            .setUri(ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, t.id))
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(t.title).setArtist(t.artist ?: artist).setAlbumTitle(title).setAlbumArtist(artist)
+                    .setTrackNumber(t.no.takeIf { it > 0 }).setTotalTrackCount(tracks.size)
+                    .setDiscNumber(t.disc).setTotalDiscCount(discs)
+                    .setReleaseYear(year)
+                    .setArtworkUri(cover)
+                    .setIsPlayable(true).setIsBrowsable(false)
+                    .build(),
+            )
+            .build()
+    }
+}

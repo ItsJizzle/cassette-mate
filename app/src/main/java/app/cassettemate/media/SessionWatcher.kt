@@ -11,6 +11,11 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import androidx.core.app.NotificationManagerCompat
+import app.cassettemate.playback.OwnSession
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -34,6 +39,8 @@ data class SessionInfo(
     val updateTime: Long,
     val speed: Float,
     val actions: Long,
+    val mediaId: String? = null,
+    val own: Boolean = false,      // the app's own player
 ) {
     val isPlaying get() = stateCode == PlaybackState.STATE_PLAYING
 
@@ -63,6 +70,10 @@ class SessionWatcher(private val ctx: Context) {
     val state: StateFlow<ViewerState> = _state
 
     private var controllers: List<MediaController> = emptyList()
+    private var system: List<MediaController> = emptyList()   // other apps' sessions (needs notification access)
+    private var own: MediaController? = null                  // the app's own player, seen without any access
+    private var access = false
+    private var scope: CoroutineScope? = null
     private val callbacks = mutableMapOf<MediaController, MediaController.Callback>()
     private var listening = false
 
@@ -91,8 +102,12 @@ class SessionWatcher(private val ctx: Context) {
         NotificationManagerCompat.getEnabledListenerPackages(ctx).contains(ctx.packageName)
 
     fun start() {
-        if (!hasAccess()) {
-            _state.value = ViewerState(access = false)
+        if (scope == null) scope = MainScope().also { sc ->
+            sc.launch { OwnSession.token.collect { t -> own = t?.let { MediaController(ctx, it) }; track(system) } }
+        }
+        access = hasAccess()
+        if (!access) {
+            track(emptyList())
             return
         }
         try {
@@ -102,7 +117,9 @@ class SessionWatcher(private val ctx: Context) {
             }
             track(msm.getActiveSessions(listenerComponent))
         } catch (e: SecurityException) {
-            _state.value = ViewerState(access = false, error = e.message)
+            access = false
+            track(emptyList())
+            _state.value = _state.value.copy(error = e.message)
         }
     }
 
@@ -114,6 +131,9 @@ class SessionWatcher(private val ctx: Context) {
         callbacks.forEach { (c, cb) -> c.unregisterCallback(cb) }
         callbacks.clear()
         controllers = emptyList()
+        system = emptyList()
+        scope?.cancel(); scope = null
+        own = null
     }
 
     /** Moves the other player to [ms] into the track (after winding with FF/REW held). */
@@ -137,8 +157,10 @@ class SessionWatcher(private val ctx: Context) {
     private fun track(list: List<MediaController>) {
         callbacks.forEach { (c, cb) -> c.unregisterCallback(cb) }
         callbacks.clear()
-        controllers = list
-        for (c in list) {
+        // Android lists our own session too when access is on: use the direct one instead, last so other players win ties
+        system = list.filter { it.packageName != ctx.packageName }
+        controllers = system + listOfNotNull(own)
+        for (c in controllers) {
             val cb = object : MediaController.Callback() {
                 override fun onPlaybackStateChanged(state: PlaybackState?) = publish()
                 override fun onMetadataChanged(metadata: MediaMetadata?) = publish()
@@ -160,7 +182,7 @@ class SessionWatcher(private val ctx: Context) {
         // (so pausing it doesn't hand the screen and the keys to some other app), else Android's most recent
         val followed = infos.firstOrNull { it.pkg == followPkg }
         val active = followed?.takeIf { it.isPlaying } ?: infos.firstOrNull { it.isPlaying } ?: followed ?: infos.firstOrNull()
-        _state.value = ViewerState(access = true, sessions = infos, active = active)
+        _state.value = ViewerState(access = access, sessions = infos, active = active)
     }
 
     private fun describe(c: MediaController): SessionInfo {
@@ -198,6 +220,8 @@ class SessionWatcher(private val ctx: Context) {
             updateTime = s?.lastPositionUpdateTime ?: 0L,
             speed = s?.playbackSpeed ?: 1f,
             actions = s?.actions ?: 0L,
+            mediaId = str(MediaMetadata.METADATA_KEY_MEDIA_ID),
+            own = c.packageName == ctx.packageName,
         )
     }
 
