@@ -34,6 +34,8 @@ object Tape {
     /** Screws: the second one (top right) is the track-list button. */
     val SCREWS = listOf(4.4f to 4.4f, 96f to 4.4f, 4.4f to 59.4f, 96f to 59.4f, 50.2f to 53.4f)
     const val LIST_SCREW = 1
+    /** The top-left screw opens the library. */
+    const val LIB_SCREW = 0
     const val LIST_HIT = 8.5f
 
     private const val A2 = RH * RH

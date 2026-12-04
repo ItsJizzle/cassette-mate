@@ -173,7 +173,9 @@ class CassetteRenderer(private val look: CassetteLook, private val pxPerMm: Floa
         restoreToCount(s)
         drawPath(labelPath, stroke(black(.4f), .16f))
         drawPath(stadium(HUB_L, HUB_R, HUB_Y, 8.05f), stroke(white(.28f), .1f))
-        Tape.SCREWS.forEachIndexed { i, (x, y) -> if (i == Tape.LIST_SCREW) listScrew(x, y) else screw(x, y, SCREW_TURNS[i]) }
+        Tape.SCREWS.forEachIndexed { i, (x, y) ->
+            when (i) { Tape.LIST_SCREW -> listScrew(x, y); Tape.LIB_SCREW -> libScrew(x, y); else -> screw(x, y, SCREW_TURNS[i]) }
+        }
         restoreToCount(s0)
         drawPath(rr(.1f, .1f, W - .2f, H - .2f, 3.15f), stroke(black(.65f), .22f))
     }
@@ -223,19 +225,34 @@ class CassetteRenderer(private val look: CassetteLook, private val pxPerMm: Floa
     }
 
     /** The track-list screw: a red anodised washer, three lines cut in its head. The lines stay level when upright. */
-    private fun Canvas.listScrew(x: Float, y: Float) = at(x, y) {
+    private fun Canvas.listScrew(x: Float, y: Float) = washerScrew(x, y, "#ff9a6a", "#d4391a", "#6e1606") {
+        stroke(hex("#2a2a2c"), .22f).round().let { p -> for (yy in listOf(-.48f, 0f, .48f)) drawLine(-.72f, yy, .72f, yy, p) }
+        stroke(white(.4f), .06f).let { p -> for (yy in listOf(-.37f, .11f, .59f)) drawLine(-.72f, yy, .72f, yy, p) }
+    }
+
+    /**
+     * The library screw: a green anodised washer, with three tape spines of different heights standing on a shelf
+     * cut in its head. Upright like the track-list screw's lines.
+     */
+    private fun Canvas.libScrew(x: Float, y: Float) = washerScrew(x, y, "#7fd6a4", "#1f7a4d", "#0b3321") {
+        val cut = stroke(hex("#2a2a2c"), .22f).round(); val lit = stroke(white(.4f), .06f)
+        for ((xx, top) in listOf(-.5f to -.62f, 0f to -.42f, .5f to -.66f)) {
+            drawLine(xx, top, xx, .42f, cut); drawLine(xx + .11f, top + .1f, xx + .11f, .5f, lit)
+        }
+        drawLine(-.78f, .66f, .78f, .66f, cut); drawLine(-.78f, .77f, .78f, .77f, lit)
+    }
+
+    /** A screw with a coloured anodised washer under it, marking it as a button; [glyph] is cut in its head. */
+    private fun Canvas.washerScrew(x: Float, y: Float, hi: String, mid: String, lo: String, glyph: Canvas.() -> Unit) = at(x, y) {
         bore(2.3f)
         headShadow(1.98f)
-        drawCircle(0f, 0f, 1.98f, fill(radBox(0f, 0f, 1.98f, .35f, .3f, .5f, 0f to hex("#ff9a6a"), .55f to hex("#d4391a"), 1f to hex("#6e1606"))))
+        drawCircle(0f, 0f, 1.98f, fill(radBox(0f, 0f, 1.98f, .35f, .3f, .5f, 0f to hex(hi), .55f to hex(mid), 1f to hex(lo))))
         drawCircle(0f, 0f, 1.98f, fill(lin(-1.98f, -1.98f, 0f, 0f, 0f to black(.35f), 1f to black(0f))))
         drawCircle(0f, 0f, 1.98f, stroke(black(.55f), .1f))
         drawCircle(0f, 0f, 1.82f, stroke(white(.35f), .08f).apply { pathEffect = DashPathEffect(floatArrayOf(2.2f, 9.5f), 0f) })
         headShadow(1.34f)
         panHead(1.34f)
-        at(0f, 0f, if (upright) -90f else 0f) {
-            stroke(hex("#2a2a2c"), .22f).round().let { p -> for (yy in listOf(-.48f, 0f, .48f)) drawLine(-.72f, yy, .72f, yy, p) }
-            stroke(white(.4f), .06f).let { p -> for (yy in listOf(-.37f, .11f, .59f)) drawLine(-.72f, yy, .72f, yy, p) }
-        }
+        at(0f, 0f, if (upright) -90f else 0f) { glyph() }
     }
 
     // ---------- the parts that move ----------
@@ -351,6 +368,8 @@ class CassetteRenderer(private val look: CassetteLook, private val pxPerMm: Floa
     companion object {
         /** Where the track-list screw is, for hit testing (millimetres). */
         val listScrewAt get() = Tape.SCREWS[Tape.LIST_SCREW]
+        /** Where the library screw is (millimetres). */
+        val libScrewAt get() = Tape.SCREWS[Tape.LIB_SCREW]
 
         // the raised lower section's corners (mm): narrower at the top, wider where it meets the bottom edge
         private const val TRAP_TL = 19.5f

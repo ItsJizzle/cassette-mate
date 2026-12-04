@@ -158,7 +158,7 @@ internal fun ownLabelText(album: Album, index: Int): LabelText {
 /**
  * The playing screen: the inside of a personal player with the cassette in it, driven by whatever the
  * other player (Namida etc.) is playing. Tap plays/pauses, double-tap changes the label style,
- * swipe left/right on the cassette skips tracks.
+ * swipe left/right on the cassette skips tracks. The green screw (top left) opens the library, the red one the track list.
  */
 @Composable
 fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, covered: Boolean = false, hideTape: Boolean = false,
@@ -414,6 +414,14 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
                 setLidOpen(true)
                 return
             }
+            // the green library screw, top left: opens the library (works with nothing playing too)
+            val (bx, by) = CassetteRenderer.libScrewAt
+            if (!lidShut() && hypot(p.x - bx, p.y - by) < Tape.LIST_HIT) {
+                tapJob?.cancel(); lastTap = 0
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                onLibrary()
+                return
+            }
             if (!onTape(p) || live() == null) return
             val (sx, sy) = CassetteRenderer.listScrewAt
             if (!lidShut() && hypot(p.x - sx, p.y - sy) < Tape.LIST_HIT) {
@@ -441,15 +449,15 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
             val adx = abs(dx); val ady = abs(dy)
             val tape = onTape(toTape(start))
             if (!upright) {
-                // landscape: keys out of the right edge, the library out of the left; swipe the cassette itself to change track
-                // the side frames (the deck beside the cassette, plus a little of the shell's edge) pull the trays out,
-                // so a swipe needn't start right at the screen edge, where Android's back gesture lives
+                // landscape: keys out of the right edge; swipe the cassette itself to change track. The right side frame
+                // (the deck beside the cassette, plus a little of the shell's edge) pulls the keys out, so a swipe needn't
+                // start right at the screen edge, where Android's back gesture lives. The library has its own screw: a
+                // swipe for it was too easily taken for a skip or a tap on the R4.
                 val frame = max(150 * u, (wPx - Tape.W * s) / 2 + 40 * u)
                 if (!(adx > 45 * u && adx > ady * 1.2f)) return
                 if (keysOpen) { if (dx > 0) keysOpen = false; return }
                 when {
                     start.x > wPx - frame && dx < 0 -> keysOpen = true
-                    start.x < frame && dx > 0 -> onLibrary()
                     tape && adx > 90 * u -> skip(if (dx < 0) 1 else -1)
                 }
                 return
@@ -457,7 +465,7 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
             when {
                 adx > 90 * u && adx > ady * 1.4f && start.x > 28 * u && start.x < wPx - 28 * u && tape -> skip(if (dx < 0) 1 else -1)
                 dy > 90 * u && ady > adx && start.y > 40 * u -> keysOpen = true
-                dy < -90 * u && ady > adx -> if (keysOpen) keysOpen = false else onLibrary()
+                dy < -90 * u && ady > adx && keysOpen -> keysOpen = false
             }
         }
 
@@ -468,6 +476,8 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
             if (lidShut() && RectF(lidR!!.latch).apply { inset(-3f, -3f) }.contains(p.x, p.y)) return false
             val (sx, sy) = CassetteRenderer.listScrewAt
             if (!lidShut() && hypot(p.x - sx, p.y - sy) < Tape.LIST_HIT) return false
+            val (bx, by) = CassetteRenderer.libScrewAt
+            if (!lidShut() && hypot(p.x - bx, p.y - by) < Tape.LIST_HIT) return false
             return LABEL_RECT.contains(p.x, p.y)
         }
         fun longPress() {

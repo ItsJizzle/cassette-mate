@@ -178,6 +178,7 @@ fun LibraryScreen(
     onOpen: (Album, androidx.compose.ui.geometry.Rect) -> Unit,
     onClose: () -> Unit,
     onAllow: () -> Unit,
+    open: Boolean = true,
 ) {
     val ctx = LocalContext.current
     val ui = remember { ctx.getSharedPreferences("ui", Context.MODE_PRIVATE) }
@@ -186,7 +187,9 @@ fun LibraryScreen(
     var artistFilter by remember { mutableStateOf<String?>(null) }
     val st = styleOf(org)
     val grid = rememberLazyGridState()
-    BackHandler { if (artistFilter != null) artistFilter = null else onClose() }
+    BackHandler(enabled = open) { if (artistFilter != null) artistFilter = null else onClose() }
+    // it stays built while put away: come back to the whole shelf, not one artist's
+    LaunchedEffect(open) { if (!open) artistFilter = null }
     LaunchedEffect(tab, artistFilter) { grid.scrollToItem(0) }
     // the playlists are read when their tab is opened (and again when the library changes)
     val playlists by produceState<List<Playlist>?>(null, library, tab) {

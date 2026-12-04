@@ -66,13 +66,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
@@ -130,7 +126,8 @@ fun AppRoot(watcher: SessionWatcher) {
         val ownNow = state.active?.takeIf { it.own }?.mediaId?.toLongOrNull()?.let { library.find(it) }
         // while a case is out the library behind it is hidden: hold what it shows as playing until the case is put
         // away, so loading a tape doesn't make it redo its shelves mid-flight
-        val libActive = if (case == null) state.active else remember(case) { state.active }
+        // (and while it's put away, so it isn't redone in the background at every change of track)
+        val libActive = if (libOpen && case == null) state.active else remember(libOpen, case) { state.active }
         // once the case's room is up it covers the whole screen: the deck and the library under it aren't drawn at
         // all then (on the R4 the GPU couldn't keep up drawing all three each frame as the case came out)
         var caseUpFor by remember { mutableStateOf<Any?>(null) }
@@ -148,16 +145,25 @@ fun AppRoot(watcher: SessionWatcher) {
                 if (!libOpen && !library.isEmpty) RackPeek(
                     library, portrait, u, Modifier.align(if (portrait) Alignment.BottomCenter else Alignment.CenterStart),
                 ) { libOpen = true }
-                AnimatedVisibility(
-                    libOpen,
-                    modifier = Modifier.graphicsLayer { alpha = if (libQuiet || caseCovers) 0f else 1f },
-                    enter = if (portrait) slideInVertically(tween(480, easing = CubicBezierEasing(.16f, .84f, .3f, 1f))) { it }
-                    else slideInHorizontally(tween(480, easing = CubicBezierEasing(.16f, .84f, .3f, 1f))) { -it },
-                    exit = if (portrait) slideOutVertically(tween(380, easing = CubicBezierEasing(.45f, 0f, .7f, .6f))) { it }
-                    else slideOutHorizontally(tween(380, easing = CubicBezierEasing(.45f, 0f, .7f, .6f))) { -it },
+                // The library stays built once it's been made (a moment after the app opens), waiting off the edge of the
+                // screen, so it slides out as soon as it's asked for (building it on the spot held the R4 up for a third
+                // of a second). Off screen it can't be touched, and it's not drawn.
+                var libMade by remember { mutableStateOf(false) }
+                LaunchedEffect(Unit) { delay(1200); libMade = true }
+                val libIn = remember { Animatable(0f) }
+                LaunchedEffect(libOpen) {
+                    if (libOpen) libIn.animateTo(1f, tween(480, easing = CubicBezierEasing(.16f, .84f, .3f, 1f)))
+                    else libIn.animateTo(0f, tween(380, easing = CubicBezierEasing(.45f, 0f, .7f, .6f)))
+                }
+                if (libMade || libOpen) Box(
+                    Modifier.fillMaxSize().graphicsLayer {
+                        val away = 1f - libIn.value
+                        if (portrait) translationY = size.height * away else translationX = -size.width * away
+                        alpha = if (libQuiet || caseCovers || libIn.value == 0f) 0f else 1f
+                    },
                 ) {
                     LibraryScreen(
-                        library, libStatus, libActive, libActive?.art,
+                        library, libStatus, libActive, libActive?.art, open = libOpen,
                         onPlay = { a -> OwnPlayer.playAlbum(ctx, a); libOpen = false },
                         onPlaylist = { pl -> OwnPlayer.playPlaylist(ctx, pl, library); libOpen = false },
                         onOpen = { a, r -> case = a to r },
