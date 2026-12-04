@@ -17,6 +17,7 @@ import app.cassettemate.library.Playlists
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.android.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
@@ -33,12 +34,26 @@ import kotlinx.coroutines.withTimeoutOrNull
  */
 @OptIn(UnstableApi::class)
 class PlaybackService : MediaSessionService() {
-    private var session: MediaSession? = null
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    @Volatile private var session: MediaSession? = null
+    /**
+     * The player and its session run on their own thread, not the screen's: loading an album (and the session telling
+     * Android about it) took the main thread for a third of a second, right while the case's animation was playing.
+     */
+    private val thread = android.os.HandlerThread("CM player", android.os.Process.THREAD_PRIORITY_AUDIO).apply { start() }
+    private val handler = android.os.Handler(thread.looper)
+    private val scope = CoroutineScope(SupervisorJob() + handler.asCoroutineDispatcher("CM player"))
 
     override fun onCreate() {
         super.onCreate()
+        // made on the player's thread (it may only be touched there); a moment's wait, so the session is ready when asked for
+        val ready = java.util.concurrent.CountDownLatch(1)
+        handler.post { try { setUp() } finally { ready.countDown() } }
+        ready.await()
+    }
+
+    private fun setUp() {
         val player = ExoPlayer.Builder(this, HiResRenderers(this))
+            .setLooper(thread.looper)
             .setAudioAttributes(
                 AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),
                 /* handleAudioFocus = */ true,
@@ -99,16 +114,20 @@ class PlaybackService : MediaSessionService() {
 
     // swiped away from recents: keep playing if music is playing, otherwise go
     override fun onTaskRemoved(rootIntent: Intent?) {
-        val p = session?.player
-        if (p == null || !p.playWhenReady || p.mediaItemCount == 0) stopSelf()
+        val p = session?.player ?: return stopSelf()
+        handler.post { if (!p.playWhenReady || p.mediaItemCount == 0) stopSelf() }
     }
 
     override fun onDestroy() {
-        session?.player?.let { Resume.save(this, it) }
         scope.cancel()
         OwnSession.token.value = null
-        session?.run { player.release(); release() }
+        val s = session
         session = null
+        // the player is let go on its own thread, then the thread ends
+        handler.post {
+            s?.let { Resume.save(this, it.player); it.player.release(); it.release() }
+            thread.quitSafely()
+        }
         super.onDestroy()
     }
 }

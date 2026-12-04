@@ -42,6 +42,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -64,6 +65,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import app.cassettemate.cassette.CaseGeom
+import app.cassettemate.cassette.Blur
 import app.cassettemate.cassette.CaseRenderer
 import app.cassettemate.cassette.CaseState
 import app.cassettemate.cassette.CassetteLook
@@ -115,6 +117,7 @@ fun CaseScreen(
     onFly: () -> Unit,
     onDone: () -> Unit,
     onLibrary: () -> Unit,
+    onShown: () -> Unit = {},
 ) {
     val ctx = LocalContext.current
     var frontTick by remember(album.key) { mutableStateOf(0) }
@@ -135,33 +138,62 @@ fun CaseScreen(
         val wPx = with(density) { maxWidth.toPx() }
         val hPx = with(density) { maxHeight.toPx() }
         val d = data
+        // The case is built and all its faces painted (and handed to the GPU) off the main thread before it shows,
+        // so its first frames have nothing to do but move it. A new one (another front, the screen turning) is built
+        // the same way while the old one stays up.
+        var built by remember { mutableStateOf<CaseBuilt?>(null) }
+        LaunchedEffect(d, wPx, hPx, nowIndex) {
+            if (d == null) return@LaunchedEffect
+            val b = withContext(Dispatchers.Default) { buildCase(album, d, wPx, hPx, nowIndex) }
+            val old = built
+            built = b
+            withFrameNanos { }
+            onShown()   // the room is drawn: what's under it can stop drawing
+            withFrameNanos { }   // the old pictures may still be on their way to the screen
+            old?.release()
+        }
+        DisposableEffect(Unit) { onDispose { built?.release() } }
+        val b = built
         // while the cover loads the rack stays in view (it's only a moment), but taps wait for the case
-        if (d == null) { Box(Modifier.fillMaxSize().pointerInput(Unit) { awaitEachGesture { awaitFirstDown().consume() } }); return@BoxWithConstraints }
-        CaseStage(album, d, wPx, hPx, from, nowIndex, onPrepare, onFly, onDone, onLibrary) { Fronts.next(ctx, album); frontTick++ }
+        if (d == null || b == null) { Box(Modifier.fillMaxSize().pointerInput(Unit) { awaitEachGesture { awaitFirstDown().consume() } }); return@BoxWithConstraints }
+        CaseStage(album, d, b, wPx, hPx, from, nowIndex, onPrepare, onFly, onDone, onLibrary) { Fronts.next(ctx, album); frontTick++ }
     }
+}
+
+/** A case ready to show: its renderer with every face painted, where it sits, and the room's blurred light. */
+private class CaseBuilt(val cr: CaseRenderer, val g: CaseGeom, val deckS: Float, val bgBlur: Bitmap?) {
+    fun release() { cr.tape.release(); cr.release(); bgBlur?.recycle() }
+}
+
+/** Builds the case for a [wPx] × [hPx] screen and paints everything it will draw. Off the main thread. */
+private fun buildCase(album: Album, d: CaseData, wPx: Float, hPx: Float, nowIndex: Int): CaseBuilt {
+    val g = CaseGeom.of(wPx, hPx)
+    // the deck's own tape size, so the flying tape lands exactly where the player draws it
+    val deckS = Tape.fitScale(maxOf(wPx, hPx), minOf(wPx, hPx))
+    val cr = traced("CM case renderer") {
+        CaseRenderer(album, d.art, d.look.pal, Triple(d.spine.bg, d.spine.acc, d.spine.fg), g, nowIndex,
+            CassetteRenderer(d.look, deckS, g.portrait), d.scan, d.lettering)
+    }
+    cr.warm(); cr.flyingTape(deckS); cr.prepare()
+    // the room behind it, lit by the cover: blurred smooth (a 16-pixel thumbnail stretched over the screen was blocky)
+    val blur = d.art?.let { traced("CM case room") { Blur.soft(it, 64, 3) } }?.also { it.prepareToDraw() }
+    return CaseBuilt(cr, g, deckS, blur)
 }
 
 @Composable
 private fun CaseStage(
-    album: Album, d: CaseData, wPx: Float, hPx: Float, from: androidx.compose.ui.geometry.Rect?, nowIndex: Int,
+    album: Album, d: CaseData, built: CaseBuilt, wPx: Float, hPx: Float, from: androidx.compose.ui.geometry.Rect?, nowIndex: Int,
     onPrepare: (Int) -> Unit, onFly: () -> Unit, onDone: () -> Unit, onLibrary: () -> Unit, onFront: () -> Unit,
 ) {
     val density = LocalDensity.current
     fun dp(px: Float) = with(density) { px.toDp() }
     fun sp(px: Float) = with(density) { px.toSp() }
-    val g = remember(wPx, hPx) { CaseGeom.of(wPx, hPx) }
+    val g = built.g
     val u = g.u
     val portrait = g.portrait
-    // the deck's own tape size, so the flying tape lands exactly where the player draws it
-    val deckS = remember(wPx, hPx) { Tape.fitScale(maxOf(wPx, hPx), minOf(wPx, hPx)) }
-    val cr = remember(d, g) {
-        CaseRenderer(album, d.art, d.look.pal, Triple(d.spine.bg, d.spine.acc, d.spine.fg), g, nowIndex,
-            CassetteRenderer(d.look, deckS, portrait), d.scan, d.lettering)
-    }
-    DisposableEffect(cr) { onDispose { cr.tape.release(); cr.release() } }
-    // paint the case's faces and the flying tape in the background straight away, so the animation only places them
-    LaunchedEffect(cr) { withContext(Dispatchers.Default) { cr.warm(); cr.flyingTape(deckS) } }
-    val bgBlur = remember(d) { d.art?.let { Bitmap.createScaledBitmap(if (it.config == Bitmap.Config.HARDWARE) it.copy(Bitmap.Config.ARGB_8888, false) else it, 16, 16, true) } }
+    val deckS = built.deckS
+    val cr = built.cr
+    val bgBlur = built.bgBlur
 
     var caseRot by remember { mutableFloatStateOf(0f) }
     var flipped by remember { mutableStateOf(false) }
@@ -177,6 +209,10 @@ private fun CaseStage(
     var tapeInLid by remember { mutableStateOf(true) }
     var fly by remember { mutableFloatStateOf(-1f) }       // the tape's flight into the deck, 0..1
     var fly0 by remember { mutableStateOf<Triple<Quat, V3, Float>?>(null) }
+    // how the tape ends its flight: turned as the deck will be once the screen turns back to it (90° or 270° from
+    // an upright screen, as the activity decides; level in landscape), so it lands exactly where the deck draws it
+    val act = LocalContext.current as? app.cassettemate.MainActivity
+    var landTurn by remember { mutableFloatStateOf(if (portrait) 90f else 0f) }
     var bgAlpha by remember { mutableFloatStateOf(1f) }
     var uiAlpha by remember { mutableFloatStateOf(0f) }
     var loading by remember { mutableStateOf<Job?>(null) }
@@ -231,6 +267,7 @@ private fun CaseStage(
             val m0 = cr.tapeM(state()) * M4.scale(cr.tl / long)
             val s0 = m0.dir(1f, 0f, 0f).len()
             fly0 = Triple(Quat.of(m0, s0), m0.apply(0f, 0f), s0)
+            landTurn = (act?.deckTurn() ?: (if (portrait) 90 else 0)).toFloat()
             tapeInLid = false; fly = 0f
             onFly()
             launch { animate(1f, 0f, animationSpec = tween(450, easing = LinearEasing)) { v, _ -> bgAlpha = v } }
@@ -302,7 +339,7 @@ private fun CaseStage(
                 // the tape on its way into the deck
                 val f0 = fly0
                 if (fly >= 0f && f0 != null) {
-                    val end = if (portrait) 90f else 0f
+                    val end = landTurn
                     val q1 = Quat.of(M4.rotZ(end), 1f)
                     val cx = wPx / 2; val cy = hPx / 2
                     val mid = V3(cx, cy - 22 * u, 30 * u)
@@ -320,8 +357,9 @@ private fun CaseStage(
             }
         }
 
-        // landscape: the track list is a fold-out insert beside the case
-        if (!g.flip) FoldOut(album, d, g, nowIndex, uiAlpha) { loadNow(it) }
+        // landscape: the track list is a fold-out insert beside the case (its fade is read while drawing, so the
+        // rows aren't rebuilt on every frame of it)
+        if (!g.flip) FoldOut(album, d, g, nowIndex, { uiAlpha }) { loadNow(it) }
 
         // LIBRARY, and turning the case over: under the case (on its side, in the strip below it, a size smaller)
         val btnH = if (g.flip) 64 * u else 46 * u
@@ -350,7 +388,7 @@ private fun CaseStage(
 
 /** The fold-out insert: paper, the album heading, and the tracks in big rows. Tap one to start there. */
 @Composable
-private fun FoldOut(album: Album, d: CaseData, g: CaseGeom, now: Int, alpha: Float, onTrack: (Int) -> Unit) {
+private fun FoldOut(album: Album, d: CaseData, g: CaseGeom, now: Int, alpha: () -> Float, onTrack: (Int) -> Unit) {
     val density = LocalDensity.current
     fun dp(px: Float) = with(density) { px.toDp() }
     fun sp(px: Float) = with(density) { px.toSp() }
@@ -360,7 +398,7 @@ private fun FoldOut(album: Album, d: CaseData, g: CaseGeom, now: Int, alpha: Flo
     val cond = FontFamily(Fonts.cond(600))
     Column(
         Modifier.offset { IntOffset(g.fx.toInt(), g.by.toInt()) }.width(dp(g.fw)).height(dp(g.bh))
-            .graphicsLayer { this.alpha = alpha; translationX = (1 - alpha) * 30 * u }
+            .graphicsLayer { val a = alpha(); this.alpha = a; translationX = (1 - a) * 30 * u }
             .clip(RoundedCornerShape(dp(3 * u))).background(paper).padding(horizontal = dp(26 * u), vertical = dp(22 * u)),
     ) {
         Row(Modifier.fillMaxWidth().padding(start = dp(10 * u), end = dp(10 * u), bottom = dp(10 * u)), verticalAlignment = Alignment.Bottom) {

@@ -73,8 +73,10 @@ android {
                 // made-up cassette fronts: a folder of covers and logos, given with -Pinserts=/path
                 (project.findProperty("inserts") as String?)?.let { p -> it.systemProperty("inserts", p) }
                 (project.findProperty("layouts") as String?)?.let { p -> it.systemProperty("layouts", p) }
+                (project.findProperty("deck") as String?)?.let { p -> it.systemProperty("deck", p) }
+                (project.findProperty("caseCover") as String?)?.let { p -> it.systemProperty("caseCover", p) }
             } else {
-                it.exclude("**/RenderShots*"); it.exclude("**/CaseShots*"); it.exclude("**/InsertShots*")
+                it.exclude("**/RenderShots*"); it.exclude("**/CaseShots*"); it.exclude("**/InsertShots*"); it.exclude("**/KeyBarShots*")
             }
         }
     }

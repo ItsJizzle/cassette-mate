@@ -128,27 +128,36 @@ fun AppRoot(watcher: SessionWatcher) {
         var libQuiet by remember { mutableStateOf(false) }
         LaunchedEffect(libOpen) { if (libOpen) libQuiet = false }
         val ownNow = state.active?.takeIf { it.own }?.mediaId?.toLongOrNull()?.let { library.find(it) }
+        // while a case is out the library behind it is hidden: hold what it shows as playing until the case is put
+        // away, so loading a tape doesn't make it redo its shelves mid-flight
+        val libActive = if (case == null) state.active else remember(case) { state.active }
+        // once the case's room is up it covers the whole screen: the deck and the library under it aren't drawn at
+        // all then (on the R4 the GPU couldn't keep up drawing all three each frame as the case came out)
+        var caseUpFor by remember { mutableStateOf<Any?>(null) }
+        val caseCovers = case != null && caseUpFor === case
         if (tab == 0 && (state.access || canRead)) {
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val portrait = maxHeight > maxWidth
                 val u = with(LocalDensity.current) { minOf(maxWidth, maxHeight).toPx() } / 750f
-                PlayerScreen(
-                    state, watcher, library, covered = libOpen || (case != null && landing == null), hideTape = landing != null,
-                    onMenu = { tab = 1 }, onLibrary = { libOpen = true }, onCase = { a -> case = a to null },
-                )
+                Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (caseCovers && landing == null) 0f else 1f }) {
+                    PlayerScreen(
+                        state, watcher, library, covered = libOpen || (case != null && landing == null), hideTape = landing != null,
+                        onMenu = { tab = 1 }, onLibrary = { libOpen = true }, onCase = { a -> case = a to null },
+                    )
+                }
                 if (!libOpen && !library.isEmpty) RackPeek(
                     library, portrait, u, Modifier.align(if (portrait) Alignment.BottomCenter else Alignment.CenterStart),
                 ) { libOpen = true }
                 AnimatedVisibility(
                     libOpen,
-                    modifier = Modifier.graphicsLayer { alpha = if (libQuiet) 0f else 1f },
+                    modifier = Modifier.graphicsLayer { alpha = if (libQuiet || caseCovers) 0f else 1f },
                     enter = if (portrait) slideInVertically(tween(480, easing = CubicBezierEasing(.16f, .84f, .3f, 1f))) { it }
                     else slideInHorizontally(tween(480, easing = CubicBezierEasing(.16f, .84f, .3f, 1f))) { -it },
                     exit = if (portrait) slideOutVertically(tween(380, easing = CubicBezierEasing(.45f, 0f, .7f, .6f))) { it }
                     else slideOutHorizontally(tween(380, easing = CubicBezierEasing(.45f, 0f, .7f, .6f))) { -it },
                 ) {
                     LibraryScreen(
-                        library, libStatus, state.active, state.active?.art,
+                        library, libStatus, libActive, libActive?.art,
                         onPlay = { a -> OwnPlayer.playAlbum(ctx, a); libOpen = false },
                         onPlaylist = { pl -> OwnPlayer.playPlaylist(ctx, pl, library); libOpen = false },
                         onOpen = { a, r -> case = a to r },
@@ -156,10 +165,12 @@ fun AppRoot(watcher: SessionWatcher) {
                         onAllow = { askMusic.launch(Permissions.music) },
                     )
                 }
-                case?.let { (a, r) ->
+                case?.let { open ->
+                    val (a, r) = open
                     key(a.key) {
                         CaseScreen(
                             a, r, nowIndex = if (ownNow?.first?.key == a.key) ownNow.second else -1,
+                            onShown = { caseUpFor = open },
                             onPrepare = { ti -> OwnPlayer.prepareAlbum(ctx, a, ti) },
                             onFly = { landing = a; libQuiet = true; libOpen = false },
                             onDone = { OwnPlayer.play(ctx); landing = null; case = null; libOpen = false },

@@ -89,10 +89,13 @@ class CaseRenderer(
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val text = TextPaint(Paint.ANTI_ALIAS_FLAG)
+    /** The faces share one set of pens ([paint], [text]), so two can't be painted at once. */
+    private val paintLock = Any()
     /** A clean text pen: reset() alone leaves the last alignment behind, which pushed the spine's lines half off it. */
     private fun pen() { text.reset(); text.isAntiAlias = true; text.textAlign = Paint.Align.LEFT; text.letterSpacing = 0f; text.alpha = 255 }
     private val mx = Matrix()
-    private val blur: Bitmap? = art?.let { Bitmap.createScaledBitmap(soft(it), 24, 24, true) }
+    // the back insert's background: the cover blurred smooth (a 24-pixel thumbnail stretched over it came out in blocks)
+    private val blur: Bitmap? = art?.let { Blur.soft(it) }
 
     // the back insert's rows, laid out once
     private val backInset = RectF(13 * u, 11 * u, 11 * u, 11 * u)     // left, top, right, bottom (hinge on the right seen from behind)
@@ -156,17 +159,26 @@ class CaseRenderer(
 
     @Volatile private var released = false
 
-    private fun sprite(key: String, w: Float, h: Float, draw: (Canvas, Float, Float) -> Unit): Bitmap = synchronized(sprites) {
-        sprites[key] ?: run {
-            // a transparent pixel border, so the picture's edges come out smooth when it's turned
-            val bw = (w * SPRITE_K).toInt() + 2 * PAD; val bh = (h * SPRITE_K).toInt() + 2 * PAD
-            val bmp = Bitmap.createBitmap(bw.coerceAtLeast(1), bh.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
-            val c = Canvas(bmp)
-            c.translate(PAD.toFloat(), PAD.toFloat()); c.scale(SPRITE_K, SPRITE_K)
-            draw(c, w, h)
+    private fun sprite(key: String, w: Float, h: Float, draw: (Canvas, Float, Float) -> Unit): Bitmap {
+        synchronized(sprites) { sprites[key]?.let { return it } }
+        // painted outside the lock, so a frame never waits while another thread paints a different face
+        // (if two threads paint the same one, the second keeps the first's)
+        val bw = (w * SPRITE_K).toInt() + 2 * PAD; val bh = (h * SPRITE_K).toInt() + 2 * PAD
+        val bmp = Bitmap.createBitmap(bw.coerceAtLeast(1), bh.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        // a transparent pixel border, so the picture's edges come out smooth when it's turned
+        c.translate(PAD.toFloat(), PAD.toFloat()); c.scale(SPRITE_K, SPRITE_K)
+        app.cassettemate.ui.traced("CM paint $key") { synchronized(paintLock) { draw(c, w, h) } }
+        synchronized(sprites) {
+            sprites[key]?.let { bmp.recycle(); return it }
             sprites[key] = bmp
-            bmp
         }
+        return bmp
+    }
+
+    /** Hands every painted picture to the GPU now, so the first frames that show them don't have to upload them. */
+    fun prepare() {
+        synchronized(sprites) { sprites.values.forEach { it.prepareToDraw() }; shadow?.prepareToDraw(); flying?.prepareToDraw() }
     }
 
     /** Paint the faces ahead of time (off the main thread), so the first frames don't have to. */
@@ -209,7 +221,7 @@ class CaseRenderer(
             flying?.recycle()
             val bmp = Bitmap.createBitmap((Tape.W * scale).toInt() + 2 * PAD, (Tape.H * scale).toInt() + 2 * PAD, Bitmap.Config.ARGB_8888)
             val c = Canvas(bmp); c.translate(PAD.toFloat(), PAD.toFloat()); c.scale(scale, scale)
-            tape.draw(c, 0L, 1L, 0L, p = 0f)
+            app.cassettemate.ui.traced("CM paint flying tape") { tape.draw(c, 0L, 1L, 0L, p = 0f) }
             flying = bmp
             bmp
         }

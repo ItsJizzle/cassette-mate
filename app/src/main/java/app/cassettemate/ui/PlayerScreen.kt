@@ -13,6 +13,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.withFrameNanos
 import kotlinx.coroutines.Job
 import android.graphics.Bitmap
 import androidx.compose.animation.AnimatedVisibility
@@ -187,7 +188,6 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
     }
     val art = if (ownAlbum != null) libArt?.bitmap ?: info?.art else info?.art
     val aKey = artKey(art)
-    val look = remember(aKey, text, layout) { CassetteLook.from(art?.takeIf { !it.isRecycled }, text, layout) }
     var badge by remember { mutableStateOf<String?>(null) }
     var viewing by remember { mutableStateOf(false) }   // the art viewer is open
     var badgeN by remember { mutableIntStateOf(0) }
@@ -198,31 +198,27 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
         val wPx = with(density) { maxWidth.toPx() }
         val hPx = with(density) { maxHeight.toPx() }
         val upright = hPx > wPx
-        // in the cassette's own frame (it turns 90° when the screen is upright)
-        val fw = if (upright) hPx else wPx
-        val fh = if (upright) wPx else hPx
+        // The deck is always drawn in landscape. The screen is only upright while the library or a case is out over
+        // it (the deck itself stays landscape), and then the deck is the same picture turned the way it will be once
+        // the screen turns back, so nothing has to be rebuilt and nothing jumps at the turn.
+        val fw = max(wPx, hPx)
+        val fh = min(wPx, hPx)
         val s = Tape.fitScale(fw, fh)
-        val renderer = remember(look, s, upright) { CassetteRenderer(look, s, upright) }
+        val turnDeg = if (upright) ((ctx as? app.cassettemate.MainActivity)?.deckTurn() ?: 90).toFloat() else 0f
         val deck = remember(fw, fh, s) { DeckRenderer(fw / s, fh / s, s) }
+        val parts = rememberDeckParts(art, aKey, text, layout, deck, s, fw, fh, gather = covered || hideTape)
+        val renderer = parts.renderer
         /** Puts the canvas in the cassette's millimetres, centred (and turned when upright). */
         fun toTapeFrame(n: android.graphics.Canvas) {
             n.translate(wPx / 2f, hPx / 2f)
-            if (upright) n.rotate(90f)
+            if (turnDeg != 0f) n.rotate(turnDeg)
             n.scale(s, s)
             n.translate(-Tape.W / 2, -Tape.H / 2)
         }
         // the head plate: 1 is right up in the cassette, against the tape; 0 is down clear of it
         val headIn = remember { Animatable(0f) }
 
-        // the deck and the cassette's back half never move: one picture for both, so the GPU fills one layer less each frame
-        val background = remember(deck, renderer) {
-            Bitmap.createBitmap(wPx.toInt().coerceAtLeast(1), hPx.toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888).also {
-                val n = android.graphics.Canvas(it); toTapeFrame(n); deck.drawBody(n); renderer.drawBackLayer(n)
-            }
-        }
-        DisposableEffect(renderer) { onDispose { renderer.release() } }
         DisposableEffect(deck) { onDispose { deck.release() } }
-        DisposableEffect(background) { onDispose { background.recycle() } }
 
         val playing = info?.isPlaying == true
         // the screen stays on while the cassette is showing and music plays (a setting); paused, the normal timeout applies
@@ -530,7 +526,7 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
                 val n = c.nativeCanvas
                 // while a tape flies in from its case, the deck is empty
                 if (hideTape) { val b0 = n.save(); toTapeFrame(n); deck.drawBody(n); n.restoreToCount(b0) }
-                else n.drawBitmap(background, 0f, 0f, null)
+                else { val b0 = n.save(); n.translate(wPx / 2f, hPx / 2f); n.rotate(turnDeg); n.drawBitmap(parts.background, -fw / 2f, -fh / 2f, null); n.restoreToCount(b0) }
                 val sv = n.save()
                 toTapeFrame(n)
                 deck.drawHead(n, (1f - headIn.value) * HEAD_DROP_MM, overCassette = true)
@@ -550,6 +546,8 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
         Box(Modifier.align(Alignment.CenterStart).width(40.dp).height(200.dp).systemGestureExclusion())
         Box(Modifier.align(Alignment.CenterEnd).width(40.dp).height(200.dp).systemGestureExclusion())
 
+        // the keys tray's rail buttons sit on the edge where the home bar goes when the player's held upright
+        DisposableEffect(keysOpen) { HomeBar.blocked.value = keysOpen; onDispose { HomeBar.blocked.value = false } }
         KeysShelf(
             open = keysOpen, onOpen = { keysOpen = it }, upright = upright, shortPx = min(wPx, hPx),
             style = keyStyle, lid = LIDS[lid], playing = playing, paused = paused,
@@ -560,6 +558,9 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
             onMenu = onMenu,
             turn = Hold.turn.intValue,
         )
+
+        // the player's own media buttons, shown pressing a bar of keys along the top of the deck
+        if (!upright) MediaKeyBar(u, wPx, { live()?.isPlaying == true }, Hold.turn.intValue)
 
         AnimatedVisibility(viewing && art != null, enter = fadeIn(tween(180)), exit = fadeOut(tween(180))) {
             // the art stays on screen while it fades out, even if the track changes underneath
@@ -597,4 +598,52 @@ private fun drawLidTab(c: android.graphics.Canvas, r: RectF, colour: Int, pxPerM
         textAlign = android.graphics.Paint.Align.CENTER
     }
     c.drawText("▲ CLOSE LID", r.centerX(), r.centerY() + t.textSize * .36f, t)
+}
+
+/** The cassette for the label showing, and one picture of the deck with the cassette's back half in it (they never move). */
+private class DeckParts(val renderer: CassetteRenderer, val background: Bitmap) {
+    fun release() { renderer.release(); background.recycle() }
+}
+
+/** Builds [DeckParts] in landscape, [fw] × [fh] pixels at [s] pixels per mm. Safe off the main thread. */
+private fun buildDeckParts(art: Bitmap?, text: LabelText, layout: LabelLayout, deck: DeckRenderer, s: Float, fw: Float, fh: Float): DeckParts {
+    val look = traced("CM deck look") { CassetteLook.from(art?.takeIf { !it.isRecycled }, text, layout) }
+    val r = traced("CM deck cassette") { CassetteRenderer(look, s) }
+    val bg = traced("CM deck background") {
+        Bitmap.createBitmap(fw.toInt().coerceAtLeast(1), fh.toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888).also {
+            val n = android.graphics.Canvas(it)
+            n.translate(fw / 2f, fh / 2f); n.scale(s, s); n.translate(-Tape.W / 2, -Tape.H / 2)
+            deck.drawBody(n); r.drawBackLayer(n)
+        }
+    }
+    bg.prepareToDraw()   // on to the GPU now, not on the frame it's first needed
+    return DeckParts(r, bg)
+}
+
+/**
+ * The deck's cassette, kept up to date with the label. The first is built at once, so the deck never opens empty;
+ * after that each new one is built off the main thread while the old one stays on screen, so a new tape (art,
+ * lettering and title arriving a moment apart) never stalls an animation. While the deck is hidden ([gather]) it
+ * waits a moment first, so changes arriving together are built once.
+ */
+@Composable
+private fun rememberDeckParts(art: Bitmap?, aKey: String, text: LabelText, layout: LabelLayout, deck: DeckRenderer,
+                              s: Float, fw: Float, fh: Float, gather: Boolean): DeckParts {
+    val want = Triple(aKey, text, layout)
+    var parts by remember(deck) { mutableStateOf(buildDeckParts(art, text, layout, deck, s, fw, fh)) }
+    var built by remember(deck) { mutableStateOf(want) }
+    val gatherNow by rememberUpdatedState(gather)
+    LaunchedEffect(want, deck) {
+        if (want == built) return@LaunchedEffect
+        if (gatherNow) delay(180)
+        val fresh = withContext(Dispatchers.Default) { runCatching { buildDeckParts(art, text, layout, deck, s, fw, fh) }.getOrNull() }
+            ?: return@LaunchedEffect
+        val old = parts
+        parts = fresh; built = want
+        // the old pictures may still be on their way to the screen: let them go a couple of frames later
+        withFrameNanos { }; withFrameNanos { }
+        old.release()
+    }
+    DisposableEffect(deck) { onDispose { parts.release() } }
+    return parts
 }

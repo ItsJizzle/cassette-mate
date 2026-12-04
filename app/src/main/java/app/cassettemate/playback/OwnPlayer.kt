@@ -39,23 +39,37 @@ object OwnPlayer {
         f.addListener({ runCatching { f.get() }.getOrNull()?.let(block) }, ContextCompat.getMainExecutor(ctx))
     }
 
+    /**
+     * Works out the queue off the main thread (finding each album's cover means looking in its folder, which held up
+     * the case's animation), then hands it to the player. Everything goes through here in order, so a [play] sent
+     * straight after [prepareAlbum] still starts the new album, not the old one.
+     */
+    private val prep = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "CM queue").apply { isDaemon = true } }
+    private fun <T> queued(ctx: Context, build: () -> T, apply: (MediaController, T) -> Unit) {
+        val main = ContextCompat.getMainExecutor(ctx)
+        prep.execute {
+            val v = runCatching(build).getOrNull() ?: return@execute
+            main.execute { withController(ctx) { c -> apply(c, v) } }
+        }
+    }
+
     /** Load [album] from its [index]th track without starting it (the tape is still on its way to the deck). */
-    fun prepareAlbum(ctx: Context, album: Album, index: Int = 0) = withController(ctx) { c ->
+    fun prepareAlbum(ctx: Context, album: Album, index: Int = 0) = queued(ctx, { album.toMediaItems() }) { c, items ->
         c.pause()
         Resume.playlist = null
-        c.setMediaItems(album.toMediaItems(), index.coerceIn(0, album.tracks.size - 1), 0L)
+        c.setMediaItems(items, index.coerceIn(0, album.tracks.size - 1), 0L)
         c.repeatMode = Player.REPEAT_MODE_OFF
         c.shuffleModeEnabled = false
         c.prepare()
     }
 
     /** Start what's loaded. */
-    fun play(ctx: Context) = withController(ctx) { it.play() }
+    fun play(ctx: Context) = queued(ctx, { Unit }) { c, _ -> c.play() }
 
     /** Play [album] from its [index]th track, straight through. */
-    fun playAlbum(ctx: Context, album: Album, index: Int = 0) = withController(ctx) { c ->
+    fun playAlbum(ctx: Context, album: Album, index: Int = 0) = queued(ctx, { album.toMediaItems() }) { c, items ->
         Resume.playlist = null
-        c.setMediaItems(album.toMediaItems(), index.coerceIn(0, album.tracks.size - 1), 0L)
+        c.setMediaItems(items, index.coerceIn(0, album.tracks.size - 1), 0L)
         c.repeatMode = Player.REPEAT_MODE_OFF
         c.shuffleModeEnabled = false
         c.prepare()
@@ -63,9 +77,8 @@ object OwnPlayer {
     }
 
     /** Play a playlist from the top, as a mixtape: each track as its own album's. */
-    fun playPlaylist(ctx: Context, pl: Playlist, lib: Library) = withController(ctx) { c ->
-        val items = pl.toMediaItems(lib)
-        if (items.isEmpty()) return@withController
+    fun playPlaylist(ctx: Context, pl: Playlist, lib: Library) = queued(ctx, { pl.toMediaItems(lib) }) { c, items ->
+        if (items.isEmpty()) return@queued
         Resume.playlist = pl.file
         c.setMediaItems(items, 0, 0L)
         c.repeatMode = Player.REPEAT_MODE_OFF

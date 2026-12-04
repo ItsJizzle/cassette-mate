@@ -108,7 +108,8 @@ class CaseShots {
 
     @Test fun cases() {
         assumeTrue(covers?.isDirectory == true && out != null)
-        val art = covers!!.listFiles { f -> f.name.endsWith(".jpg") && !f.name.contains("cassette") }!!.minByOrNull { it.name }!!
+        val pick = System.getProperty("caseCover")   // part of a cover's file name, to try a particular one
+        val art = covers!!.listFiles { f -> f.name.endsWith(".jpg") && !f.name.contains("cassette") && (pick == null || f.name.contains(pick)) }!!.minByOrNull { it.name }!!
             .let { BitmapFactory.decodeFile(it.absolutePath) }
         run("case-landscape", 1334, 750, art)
         run("case-portrait", 750, 1334, art)
