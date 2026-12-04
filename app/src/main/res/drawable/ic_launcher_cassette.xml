@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- the Dev build's icon, a small cassette: shell, label, window and two hubs, inside the adaptive icon's safe zone -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#F2C200"
+        android:pathData="M28,36h52a4,4 0,0 1,4 4v28a4,4 0,0 1,-4 4h-52a4,4 0,0 1,-4 -4v-28a4,4 0,0 1,4 -4z" />
+    <path android:fillColor="#F7F1E1"
+        android:pathData="M29,39h50a1.5,1.5 0,0 1,1.5 1.5v18a1.5,1.5 0,0 1,-1.5 1.5h-50a1.5,1.5 0,0 1,-1.5 -1.5v-18a1.5,1.5 0,0 1,1.5 -1.5z" />
+    <path android:fillColor="#1A1B1F"
+        android:pathData="M40,44h28a5,5 0,0 1,0 10h-28a5,5 0,0 1,0 -10z" />
+    <path android:fillColor="#E8E6DF"
+        android:pathData="M40,46.2a2.8,2.8 0,1 1,0 5.6a2.8,2.8 0,1 1,0 -5.6zM68,46.2a2.8,2.8 0,1 1,0 5.6a2.8,2.8 0,1 1,0 -5.6z" />
+    <path android:fillColor="#C9A100"
+        android:pathData="M38,72l3,-7h26l3,7z" />
+</vector>

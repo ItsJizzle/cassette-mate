@@ -1,16 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- a small cassette: shell, label, window and two hubs, inside the adaptive icon's safe zone -->
+<!-- a single cassette winder: the reel's hub, a cream ring with six teeth reaching into its hole -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#F2C200"
-        android:pathData="M28,36h52a4,4 0,0 1,4 4v28a4,4 0,0 1,-4 4h-52a4,4 0,0 1,-4 -4v-28a4,4 0,0 1,4 -4z" />
-    <path android:fillColor="#F7F1E1"
-        android:pathData="M29,39h50a1.5,1.5 0,0 1,1.5 1.5v18a1.5,1.5 0,0 1,-1.5 1.5h-50a1.5,1.5 0,0 1,-1.5 -1.5v-18a1.5,1.5 0,0 1,1.5 -1.5z" />
-    <path android:fillColor="#1A1B1F"
-        android:pathData="M40,44h28a5,5 0,0 1,0 10h-28a5,5 0,0 1,0 -10z" />
-    <path android:fillColor="#E8E6DF"
-        android:pathData="M40,46.2a2.8,2.8 0,1 1,0 5.6a2.8,2.8 0,1 1,0 -5.6zM68,46.2a2.8,2.8 0,1 1,0 5.6a2.8,2.8 0,1 1,0 -5.6z" />
-    <path android:fillColor="#C9A100"
-        android:pathData="M38,72l3,-7h26l3,7z" />
+    <path android:fillColor="#FFF1ECDD" android:fillType="evenOdd"
+        android:pathData="M31.00,54.00a23.00,23.00 0,1 1,46.00,0a23.00,23.00 0,1 1,-46.00,0zM40.00,54.00a14.00,14.00 0,1 1,28.00,0a14.00,14.00 0,1 1,-28.00,0z" />
+    <path android:fillColor="#FFD9D2BE" android:fillType="evenOdd"
+        android:pathData="M31.00,54.00a23.00,23.00 0,1 1,46.00,0a23.00,23.00 0,1 1,-46.00,0zM32.60,54.00a21.40,21.40 0,1 1,42.80,0a21.40,21.40 0,1 1,-42.80,0z" />
+    <path android:fillColor="#FFF1ECDD"
+        android:pathData="M51.80,39.00L51.80,45.50A2.20,2.20 0,0 0,56.20,45.50L56.20,39.00zM65.89,44.59L60.26,47.84A2.20,2.20 0,0 0,62.46,51.66L68.09,48.41zM68.09,59.59L62.46,56.34A2.20,2.20 0,0 0,60.26,60.16L65.89,63.41zM56.20,69.00L56.20,62.50A2.20,2.20 0,0 0,51.80,62.50L51.80,69.00zM42.11,63.41L47.74,60.16A2.20,2.20 0,0 0,45.54,56.34L39.91,59.59zM39.91,48.41L45.54,51.66A2.20,2.20 0,0 0,47.74,47.84L42.11,44.59z" />
 </vector>

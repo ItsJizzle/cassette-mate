@@ -80,25 +80,19 @@ class SessionWatcher(private val ctx: Context) {
     /** The player we follow when nothing is playing: the last one that started playing, or the one picked in the viewer. Kept across restarts. */
     private val prefs = ctx.getSharedPreferences("watcher", Context.MODE_PRIVATE)
     private var followPkg: String? = prefs.getString("follow", null)
-    /** When the followed player was last chosen, as wall-clock ms (so it holds across restarts of the app). */
-    private var followAt: Long = prefs.getLong("followAt", 0L)
     private val wasPlaying = mutableSetOf<String>()
 
     /** Follow [pkg] from now on (picked by hand in the viewer). */
     fun follow(pkg: String) {
-        setFollow(pkg, System.currentTimeMillis())
+        setFollow(pkg)
         publish()
     }
 
-    private fun setFollow(pkg: String, at: Long) {
-        if (pkg == followPkg && at <= followAt) return
-        followPkg = pkg; followAt = maxOf(followAt, at)
-        prefs.edit().putString("follow", pkg).putLong("followAt", followAt).apply()
+    private fun setFollow(pkg: String) {
+        if (pkg == followPkg) return
+        followPkg = pkg
+        prefs.edit().putString("follow", pkg).apply()
     }
-
-    /** When [s]'s player last changed what it was doing (played, paused, skipped, sought), as wall-clock ms. */
-    private fun changedAt(s: SessionInfo): Long =
-        if (s.updateTime <= 0) 0L else System.currentTimeMillis() - (SystemClock.elapsedRealtime() - s.updateTime)
 
     private val sessionsChanged = MediaSessionManager.OnActiveSessionsChangedListener { list ->
         track(list ?: emptyList())
@@ -182,18 +176,8 @@ class SessionWatcher(private val ctx: Context) {
         val infos = controllers.map { describe(it) }
         // a player that has just started playing becomes the one we follow
         val nowPlaying = infos.filter { it.isPlaying }.map { it.pkg }.toSet()
-        (nowPlaying - wasPlaying).firstOrNull()?.let { setFollow(it, System.currentTimeMillis()) }
+        (nowPlaying - wasPlaying).firstOrNull()?.let { setFollow(it) }
         wasPlaying.clear(); wasPlaying += nowPlaying
-        // and, unless the followed one is playing, whichever player was used last, even while we weren't watching
-        // (played then paused in Namida while the app was shut, say). Only playing or paused players count: a
-        // player that's merely been opened or has given up reports nothing worth following. Our own player is left
-        // out here: it reports a change just by being woken with last time's album when the app opens (it's still
-        // followed when it starts playing, above).
-        if (infos.none { it.pkg == followPkg && it.isPlaying }) {
-            infos.filter { !it.own && (it.stateCode == PlaybackState.STATE_PLAYING || it.stateCode == PlaybackState.STATE_PAUSED) }
-                .maxByOrNull { changedAt(it) }
-                ?.let { s -> val at = changedAt(s); if (s.pkg != followPkg && at > followAt + 1000) setFollow(s.pkg, at) }
-        }
         // the one to show: the followed player if it is playing, else any that is playing, else the followed one
         // (so pausing it doesn't hand the screen and the keys to some other app), else Android's most recent
         val followed = infos.firstOrNull { it.pkg == followPkg }

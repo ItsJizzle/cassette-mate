@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Dev keeps the yellow cassette, so it's easy to tell apart from the released app -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/icon_bg" />
+    <foreground android:drawable="@drawable/ic_launcher_cassette" />
+    <monochrome android:drawable="@drawable/ic_launcher_cassette" />
+</adaptive-icon>
