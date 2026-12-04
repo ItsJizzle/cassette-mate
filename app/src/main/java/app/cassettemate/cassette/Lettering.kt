@@ -133,7 +133,7 @@ object Lettering {
         trim(b)
     }.getOrNull()
 
-    private fun trim(b: Bitmap): Bitmap {
+    internal fun trim(b: Bitmap): Bitmap {
         val w = b.width; val h = b.height
         val px = IntArray(w * h); b.getPixels(px, 0, w, 0, 0, w, h)
         var l = w; var t = h; var r = -1; var btm = -1

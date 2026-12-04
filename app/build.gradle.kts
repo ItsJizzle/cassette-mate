@@ -70,8 +70,11 @@ android {
             if (project.hasProperty("renders")) {
                 it.systemProperty("covers", rootProject.file("mockups/covers/fetched").absolutePath)
                 it.systemProperty("renders", layout.buildDirectory.dir("renders").get().asFile.absolutePath)
+                // made-up cassette fronts: a folder of covers and logos, given with -Pinserts=/path
+                (project.findProperty("inserts") as String?)?.let { p -> it.systemProperty("inserts", p) }
+                (project.findProperty("layouts") as String?)?.let { p -> it.systemProperty("layouts", p) }
             } else {
-                it.exclude("**/RenderShots*"); it.exclude("**/CaseShots*")
+                it.exclude("**/RenderShots*"); it.exclude("**/CaseShots*"); it.exclude("**/InsertShots*")
             }
         }
     }

@@ -97,6 +97,7 @@ private val CASE_EASE = CubicBezierEasing(.2f, .8f, .2f, 1f)
 private class CaseData(
     val art: Bitmap?, val look: CassetteLook, val spine: SpineColours, val layout: app.cassettemate.cassette.LabelLayout,
     val scan: Bitmap?, val lettering: app.cassettemate.cassette.ArtistLettering?,
+    val made: Fronts.Made?,      // the made-up front, when there's no real one (then [scan] is its picture)
 )
 
 /**
@@ -116,13 +117,17 @@ fun CaseScreen(
     onLibrary: () -> Unit,
 ) {
     val ctx = LocalContext.current
-    val data by produceState<CaseData?>(null, album.key) {
+    var frontTick by remember(album.key) { mutableStateOf(0) }
+    val data by produceState<CaseData?>(null, album.key, frontTick) {
         value = withContext(Dispatchers.IO) {
             val art = AlbumArt.load(album, 1600).bitmap
             val layout = LabelMemory(ctx).get(album.key)
             val lt = app.cassettemate.cassette.Lettering.load(ctx, album.artist)
             val scan = AlbumArt.cassette(album, 1600)?.bitmap
-            CaseData(art, CassetteLook.from(art, ownLabelText(album, 0).lettered(lt), layout), Spines.load(album).colours, layout, scan, lt)
+            val look = CassetteLook.from(art, ownLabelText(album, 0).lettered(lt), layout)
+            // no real cassette front: one is made from the cover
+            val made = if (scan == null && art != null) runCatching { Fronts.make(ctx, album, art, look.pal, lt) }.getOrNull() else null
+            CaseData(art, look, Spines.load(album).colours, layout, scan ?: made?.bitmap, lt, made)
         }
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -132,14 +137,14 @@ fun CaseScreen(
         val d = data
         // while the cover loads the rack stays in view (it's only a moment), but taps wait for the case
         if (d == null) { Box(Modifier.fillMaxSize().pointerInput(Unit) { awaitEachGesture { awaitFirstDown().consume() } }); return@BoxWithConstraints }
-        CaseStage(album, d, wPx, hPx, from, nowIndex, onPrepare, onFly, onDone, onLibrary)
+        CaseStage(album, d, wPx, hPx, from, nowIndex, onPrepare, onFly, onDone, onLibrary) { Fronts.next(ctx, album); frontTick++ }
     }
 }
 
 @Composable
 private fun CaseStage(
     album: Album, d: CaseData, wPx: Float, hPx: Float, from: androidx.compose.ui.geometry.Rect?, nowIndex: Int,
-    onPrepare: (Int) -> Unit, onFly: () -> Unit, onDone: () -> Unit, onLibrary: () -> Unit,
+    onPrepare: (Int) -> Unit, onFly: () -> Unit, onDone: () -> Unit, onLibrary: () -> Unit, onFront: () -> Unit,
 ) {
     val density = LocalDensity.current
     fun dp(px: Float) = with(density) { px.toDp() }
@@ -331,6 +336,13 @@ private fun CaseStage(
             }
             if (g.flip) Box(btn.width(dp(64 * u)).clickable { flipNow(1) }, contentAlignment = Alignment.Center) {
                 Text("⟲", color = Color.White, fontSize = sp(28 * u))
+            }
+            // a made-up front: try the other layouts (the app's own pick, then each in turn)
+            d.made?.let { m ->
+                Box(btn.clickable { onFront() }.padding(horizontal = dp(18 * u)), contentAlignment = Alignment.Center) {
+                    Text("FRONT ⇄ ${if (m.chosen) m.layout.title.uppercase() else "AUTO"}", color = Color.White,
+                        fontFamily = FontFamily(Fonts.cond(600)), fontSize = sp(btnH * .26f), letterSpacing = .1.em, maxLines = 1, softWrap = false)
+                }
             }
         }
     }

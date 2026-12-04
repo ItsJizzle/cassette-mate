@@ -110,7 +110,10 @@ object Diagnostics {
                 AlbumArt.Source.NONE -> "none: no cover picture in the folder and none in the file"
             })
             val tape = AlbumArt.cassette(album, 1600)
-            kv("Cassette front", tape?.let { "${if (it.source == AlbumArt.Source.FOLDER) "folder picture" else "found online,"} ${it.file}" } ?: "none, so the insert is drawn")
+            kv("Cassette front", tape?.let { "${if (it.source == AlbumArt.Source.FOLDER) "folder picture" else "found online,"} ${it.file}" }
+                ?: art.bitmap?.let { b -> app.cassettemate.ui.Fronts.plan(ctx, album, if (b.config == android.graphics.Bitmap.Config.HARDWARE) b.copy(android.graphics.Bitmap.Config.ARGB_8888, false) else b)
+                    .let { (l, why) -> "made in Cassette Mate (no real one found), ${l.title} layout: $why" } }
+                ?: "none, and no cover to make one from, so the insert is drawn")
             val lt = app.cassettemate.cassette.Lettering.load(ctx, album.artist)
             kv("Band name", lt.logoSource?.let { "logo, $it" } ?: "lettered in ${lt.face.label} (${lt.faceWhy})")
         }
