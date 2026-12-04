@@ -66,7 +66,7 @@ class DeckRenderer(private val vw: Float, private val vh: Float, private val pxP
         val p = Paint(TEXT_FLAGS).apply {
             typeface = Fonts.cond(700); textSize = size; letterSpacing = .38f / size; textAlign = Paint.Align.CENTER
         }
-        drawText(t, 0f, .07f, Paint(p).apply { color = white(.55f) })
+        drawText(t, 0f, .07f, Paint(p).apply { color = white(.62f) })
         drawText(t, 0f, 0f, p.apply { color = rgba(20, 22, 26, .78f) })
     }
 
@@ -89,9 +89,11 @@ class DeckRenderer(private val vw: Float, private val vh: Float, private val pxP
                 setLocalMatrix(Matrix().apply { setScale(26f / Tiles.brush.width, 26f / Tiles.brush.height) })
             }
         })
-        drawPath(face, fill(lin(x, 0f, x + pw, 0f, 0f to black(.45f), .18f to white(.18f), .42f to white(0f), .7f to black(.12f), 1f to black(.5f))))
+        // toned down so the rails sit back beside the cassette: darker brushed metal, a softer bright rim
+        drawPath(face, fill(black(.34f)))
+        drawPath(face, fill(lin(x, 0f, x + pw, 0f, 0f to black(.45f), .18f to white(.1f), .42f to white(0f), .7f to black(.12f), 1f to black(.5f))))
         drawPath(rr(x + .07f, ya + .07f, pw - .14f, yb - ya - .14f, .9f),
-            stroke(linBox(x, ya, pw, yb - ya, 0f, 0f, .4f, 1f, 0f to white(.85f), .5f to white(.15f), 1f to black(.55f)), .14f))
+            stroke(linBox(x, ya, pw, yb - ya, 0f, 0f, .4f, 1f, 0f to white(.45f), .5f to white(.08f), 1f to black(.55f)), .14f))
         screwD(cx, ya + 2.1f, .62f); screwD(cx, yb - 2.1f, .62f)
         inner()
     }

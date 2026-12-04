@@ -94,11 +94,17 @@ private fun keyIcon(k: Key) = Path().apply {
     }
 }
 
-/** What the shelf shows: which key is held down, which are latched, which rail button is pressed. */
+/** What the shelf shows: which key is held down, which are latched, which rail button is pressed. [turn] is [Hold.turn]. */
 private data class ShelfLook(
     val style: KeyStyle, val upright: Boolean, val down: Key?, val playLatched: Boolean, val pauseLatched: Boolean,
-    val railDown: Int, val lid: String,
+    val railDown: Int, val lid: String, val turn: Int,
 )
+
+/** Held so the keys run right to left along the shelf: they're laid out the other way, so REW stays on the left. */
+private fun reversed(upright: Boolean, turn: Int) = !upright && (turn == 180 || turn == 270)
+
+/** The keys in the order they sit along the shelf. */
+private fun keysAlong(upright: Boolean, turn: Int) = if (reversed(upright, turn)) Key.entries.reversed() else Key.entries
 
 /** Draws the whole shelf once into a bitmap (in shelf units: x along the shelf, y in from its outer edge). */
 private fun bakeShelf(l: ShelfLook, u: Float): Bitmap {
@@ -112,9 +118,9 @@ private fun bakeShelf(l: ShelfLook, u: Float): Bitmap {
     shelfBody(c, st, t)
     val total = Key.entries.size * st.kw + (Key.entries.size - 1) * st.gap
     var x = (SHELF_LEN - total) / 2
-    for (k in Key.entries) {
+    for (k in keysAlong(l.upright, l.turn)) {
         val latched = (k == Key.PLAY && l.playLatched) || (k == Key.PAUSE && l.pauseLatched)
-        drawKey(c, st, k, x, st.top, l.down == k || latched, k == Key.PLAY && l.playLatched, l.upright)
+        drawKey(c, st, k, x, st.top, l.down == k || latched, k == Key.PLAY && l.playLatched, l.upright, l.turn)
         x += st.kw + st.gap
     }
     railButtons(c, t, l)
@@ -167,7 +173,7 @@ private fun keyShape(x: Float, y: Float, w: Float, h: Float, r: Float, squareOut
         addRoundRect(RectF(x, y, x + w, y + h), floatArrayOf(0f, 0f, 0f, 0f, r, r, r, r), Path.Direction.CW)
     }
 
-private fun drawKey(c: Canvas, st: KeyStyle, k: Key, x: Float, y0: Float, down: Boolean, lit: Boolean, upright: Boolean) {
+private fun drawKey(c: Canvas, st: KeyStyle, k: Key, x: Float, y0: Float, down: Boolean, lit: Boolean, upright: Boolean, turn: Int) {
     val w = st.kw; val h = st.kh
     val y = y0 + if (down) st.press else 0f
     val shape = keyShape(x, y, w, h, st.radius, st.squareOuter)
@@ -213,6 +219,14 @@ private fun drawKey(c: Canvas, st: KeyStyle, k: Key, x: Float, y0: Float, down: 
         }
     }
 
+    // The screen may be turned from how the player is held (the deck stays in landscape): [turn] says how far the
+    // icon and word must turn to read upright. A quarter turn either way lays them out down the key, as upright;
+    // half-way round (and the other quarter) the whole layout turns over.
+    val t = if (upright) 0 else turn
+    val across = upright || t == 90 || t == 270
+    val over = t == 180 || t == 270
+    // the boombox's word sits on the dark top of the key and its icon on the bright part: those turn where they are
+    val inPlace = over && across && st == KeyStyle.BOOM
     val iconCol = hex(when (st) {
         KeyStyle.DECK -> "#1f2023"; KeyStyle.WM -> if (k == Key.PLAY) "#f2600c" else "#2c2d31"
         KeyStyle.SPORT -> "#f1c40f"; KeyStyle.BOOM -> if (k == Key.PLAY) "#d8261b" else "#16171a"
@@ -220,37 +234,44 @@ private fun drawKey(c: Canvas, st: KeyStyle, k: Key, x: Float, y0: Float, down: 
     })
     val labelCol = when (st) {
         KeyStyle.DECK -> hex("#3c3d41"); KeyStyle.WM -> hex("#5d5f63"); KeyStyle.SPORT -> rgbaHex(0xf1c40f, .85f)
-        KeyStyle.BOOM -> if (upright) hex("#e9e9e9") else hex("#222222"); KeyStyle.SLIM -> hex("#55585d")
+        KeyStyle.BOOM -> if (across) hex("#e9e9e9") else hex("#222222"); KeyStyle.SLIM -> hex("#55585d")
     }
     val iw = st.iconW; val ih = iw * 40f / 52f
     val label = Paint(TEXT_FLAGS).apply {
         typeface = Fonts.cond(700); textSize = st.labelSize; letterSpacing = st.labelLs; color = labelCol; textAlign = Paint.Align.CENTER
     }
     val icon = fill(iconCol)
-    if (upright) {
+    if (over && !inPlace) { c.save(); c.rotate(180f, x + w / 2, y + h / 2) }
+    if (across) {
         // icon and word stacked down the key, as on the mock-up's upright shelf
-        c.save(); c.translate(x + (w - iw) / 2, y + st.iconTop); c.scale(iw / 52f, ih / 40f); c.drawPath(keyIcon(k), icon); c.restore()
+        c.save(); c.translate(x + (w - iw) / 2, y + st.iconTop)
+        if (inPlace) c.rotate(180f, iw / 2, ih / 2)
+        c.scale(iw / 52f, ih / 40f); c.drawPath(keyIcon(k), icon); c.restore()
         val ly = if (st == KeyStyle.BOOM) y + 92f + st.labelSize else y + st.iconTop + ih + st.labelGap + st.labelSize * .8f
-        c.drawText(k.label, x + w / 2, ly, label)
+        c.save(); if (inPlace) c.rotate(180f, x + w / 2, ly - st.labelSize * .35f)
+        c.drawText(k.label, x + w / 2, ly, label); c.restore()
     } else {
         // the shelf is turned on its side, so the icon and word are turned back to read upright
         val cy = y + st.iy * h
         c.save(); c.translate(x + .34f * w, cy); c.rotate(-90f); c.translate(-iw / 2, -ih / 2); c.scale(iw / 52f, ih / 40f); c.drawPath(keyIcon(k), icon); c.restore()
         c.save(); c.translate(x + .76f * w, cy); c.rotate(-90f); c.drawText(k.label, 0f, st.labelSize * .35f, label); c.restore()
     }
+    if (over && !inPlace) c.restore()
 }
 
 private fun rgbaHex(rgb: Int, a: Float) = ((a * 255).roundToInt() shl 24) or (rgb and 0xFFFFFF)
 
 /** Rail buttons: KEYS ⇄ (style), LID ⇄ (lid), and ⋯ (the other screens). Returns their boxes in shelf units. */
-private fun railBoxes(t: Float): List<RectF> {
+private fun railBoxes(t: Float, back: Boolean = false): List<RectF> {
     val y = t - 12f - 52f
     val x0 = (SHELF_LEN - (200f + 14f + 200f + 14f + 52f)) / 2
-    return listOf(RectF(x0, y, x0 + 200, y + 52), RectF(x0 + 214, y, x0 + 414, y + 52), RectF(x0 + 428, y, x0 + 480, y + 52))
+    val boxes = listOf(RectF(x0, y, x0 + 200, y + 52), RectF(x0 + 214, y, x0 + 414, y + 52), RectF(x0 + 428, y, x0 + 480, y + 52))
+    // laid out the other way along the shelf (with the keys), so KEYS ⇄ still comes first as you read them
+    return if (!back) boxes else boxes.map { RectF(SHELF_LEN - it.right, it.top, SHELF_LEN - it.left, it.bottom) }
 }
 
 private fun railButtons(c: Canvas, t: Float, l: ShelfLook) {
-    val boxes = railBoxes(t)
+    val boxes = railBoxes(t, reversed(l.upright, l.turn))
     val captions = listOf("KEYS ⇄" to l.style.title, "LID ⇄" to l.lid, "" to "⋯")
     val cap = Paint(TEXT_FLAGS).apply { typeface = Fonts.cond(700); textSize = 12f; letterSpacing = .24f; color = white(.6f); textAlign = Paint.Align.CENTER }
     val value = Paint(TEXT_FLAGS).apply { typeface = Fonts.cond(600); textSize = 19f; letterSpacing = .06f; color = hex("#f1f2f4"); textAlign = Paint.Align.CENTER }
@@ -262,12 +283,15 @@ private fun railButtons(c: Canvas, t: Float, l: ShelfLook) {
         c.drawRoundRect(b, 10f, 10f, fill(lin(0f, b.top, 0f, b.bottom, 0f to hex("#3a3c41"), 1f to hex("#232428"))))
         c.drawLine(b.left + 8, b.top + .5f, b.right - 8, b.top + .5f, stroke(white(.16f), 1f))
         val (k, v) = captions[i]
+        // their words run along the shelf: turned over when the player is, so they never read upside down
+        c.save(); if (reversed(l.upright, l.turn)) c.rotate(180f, b.centerX(), b.centerY())
         if (k.isEmpty()) {
             c.drawText(v, b.centerX(), b.centerY() + 8f, Paint(value).apply { textSize = 26f })
         } else {
             c.drawText(k, b.centerX(), b.top + 18f, cap)
             c.drawText(v, b.centerX(), b.top + 41f, value)
         }
+        c.restore()
     }
 }
 
@@ -291,6 +315,7 @@ fun BoxScope.KeysShelf(
     onStyle: () -> Unit,
     onLid: () -> Unit,
     onMenu: () -> Unit,
+    turn: Int = 0,
 ) {
     val u = shortPx / SHELF_LEN
     val view = LocalView.current
@@ -304,7 +329,7 @@ fun BoxScope.KeysShelf(
     // hide again after a while without a touch (not while a key is held)
     LaunchedEffect(open, touched, down) { if (open && down == null) { delay(KEYS_HIDE_MS); onOpen(false) } }
 
-    val look = ShelfLook(style, upright, down, playing, paused && !playing, railDown, lid)
+    val look = ShelfLook(style, upright, down, playing, paused && !playing, railDown, lid, turn)
     val bmp = remember(look, u) { bakeShelf(look, u) }
     DisposableEffect(bmp) { onDispose { bmp.recycle() } }
 
@@ -315,6 +340,7 @@ fun BoxScope.KeysShelf(
     val onKeyNow by rememberUpdatedState(onKey)
     val onWindNow by rememberUpdatedState(onWind)
     val openNow by rememberUpdatedState(open)
+    val turnNow by rememberUpdatedState(turn)
 
     val mod = if (upright) Modifier.align(Alignment.TopCenter).offset { IntOffset(0, -hidden.roundToInt()) }.size(lenDp, thickDp)
     else Modifier.align(Alignment.CenterEnd).offset { IntOffset(hidden.roundToInt(), 0) }.size(thickDp, lenDp)
@@ -333,8 +359,8 @@ fun BoxScope.KeysShelf(
             val inRail = sy0 > t - RAIL
             val total = Key.entries.size * style.kw + (Key.entries.size - 1) * style.gap
             val start = (SHELF_LEN - total) / 2
-            val key = if (inRail) null else Key.entries.getOrNull(((sx0 - start + style.gap / 2) / (style.kw + style.gap)).toInt().takeIf { sx0 >= start - style.gap } ?: -1)
-            val rail = if (inRail) railBoxes(t).indexOfFirst { sx0 >= it.left - 7 && sx0 <= it.right + 7 } else -1
+            val key = if (inRail) null else keysAlong(upright, turnNow).getOrNull(((sx0 - start + style.gap / 2) / (style.kw + style.gap)).toInt().takeIf { sx0 >= start - style.gap } ?: -1)
+            val rail = if (inRail) railBoxes(t, reversed(upright, turnNow)).indexOfFirst { sx0 >= it.left - 7 && sx0 <= it.right + 7 } else -1
             var hold: Job? = null
             var held = false
             if (key != null) {

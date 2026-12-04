@@ -1,5 +1,9 @@
 package app.cassettemate.ui
 
+import kotlin.math.max
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.systemGestureExclusion
 import android.content.Context
 import android.media.session.PlaybackState
 import androidx.compose.animation.core.animate
@@ -442,11 +446,14 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
             val tape = onTape(toTape(start))
             if (!upright) {
                 // landscape: keys out of the right edge, the library out of the left; swipe the cassette itself to change track
-                if (!(adx > 70 * u && adx > ady * 1.2f)) return
+                // the side frames (the deck beside the cassette, plus a little of the shell's edge) pull the trays out,
+                // so a swipe needn't start right at the screen edge, where Android's back gesture lives
+                val frame = max(150 * u, (wPx - Tape.W * s) / 2 + 40 * u)
+                if (!(adx > 45 * u && adx > ady * 1.2f)) return
                 if (keysOpen) { if (dx > 0) keysOpen = false; return }
                 when {
-                    start.x > wPx - 150 * u && dx < 0 -> keysOpen = true
-                    start.x < 150 * u && dx > 0 -> onLibrary()
+                    start.x > wPx - frame && dx < 0 -> keysOpen = true
+                    start.x < frame && dx > 0 -> onLibrary()
                     tape && adx > 90 * u -> skip(if (dx < 0) 1 else -1)
                 }
                 return
@@ -538,6 +545,11 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
             }
         }
 
+        // Android's back gesture lives on the left and right screen edges. Over the middle of each side (Android allows
+        // up to 200 dp per edge) it's switched off here, so swipes for the trays and for skipping reach the player.
+        Box(Modifier.align(Alignment.CenterStart).width(40.dp).height(200.dp).systemGestureExclusion())
+        Box(Modifier.align(Alignment.CenterEnd).width(40.dp).height(200.dp).systemGestureExclusion())
+
         KeysShelf(
             open = keysOpen, onOpen = { keysOpen = it }, upright = upright, shortPx = min(wPx, hPx),
             style = keyStyle, lid = LIDS[lid], playing = playing, paused = paused,
@@ -546,6 +558,7 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
             onStyle = { keyStyle = keyStyle.next(); ui.edit().putInt("keys", keyStyle.ordinal).apply() },
             onLid = { nextLid() },
             onMenu = onMenu,
+            turn = Hold.turn.intValue,
         )
 
         AnimatedVisibility(viewing && art != null, enter = fadeIn(tween(180)), exit = fadeOut(tween(180))) {

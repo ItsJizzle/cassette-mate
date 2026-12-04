@@ -120,6 +120,9 @@ fun AppRoot(watcher: SessionWatcher) {
         // the case that's out (and where its spine was), and the album whose tape is in the air on its way to the deck
         // (the deck shows no tape of its own until it lands)
         var case by remember { mutableStateOf<Pair<Album, androidx.compose.ui.geometry.Rect?>?>(null) }
+        // only the library and the case turn with the device; everything else stays landscape
+        val rotFree = libOpen || case != null
+        LaunchedEffect(rotFree) { (ctx as? app.cassettemate.MainActivity)?.followRotation(rotFree) }
         var landing by remember { mutableStateOf<Album?>(null) }
         // once the tape is in the air the rack goes at once, not sliding, so the deck shows through as the case fades
         var libQuiet by remember { mutableStateOf(false) }

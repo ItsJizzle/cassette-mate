@@ -65,16 +65,22 @@ const val POCKET_Z = .42f
  */
 class CaseRenderer(
     private val album: Album,
-    private val art: Bitmap?,
+    art0: Bitmap?,
     private val pal: LabelPalette,
     private val spine: Triple<Int, Int, Int>,     // spine background, accent, text (the rack's colours)
     val g: CaseGeom,
     private val now: Int,                          // the track playing from this album, or -1
     tape: CassetteRenderer,
-    private val scan: Bitmap? = null,                 // a real cassette front (J-card) scan, shown instead of the made-up insert
+    scan0: Bitmap? = null,                            // a real cassette front (J-card) scan, shown instead of the made-up insert
     private val lettering: ArtistLettering? = null,   // the band's logo or genre lettering
 ) {
+    // the faces are painted once into pictures (below), which needs ordinary bitmaps, not GPU-only ones
+    private val art: Bitmap? = art0?.let { soft(it) }
+    private val scan: Bitmap? = scan0?.let { soft(it) }
+
+    /** The tape in the lid; changing it repaints the tape's picture. */
     var tape: CassetteRenderer = tape
+        set(v) { field = v; synchronized(sprites) { sprites.remove("tape")?.recycle(); flying?.recycle(); flying = null } }
     private val u = g.u
     val cam = Camera(2400 * u, g.ox + g.dw / 2, g.oy + g.dh / 2)
     val tl = g.bh - 44 * u
@@ -134,34 +140,117 @@ class CaseRenderer(
     /** The tape in the lid's pocket: a [tl] × [ts] face (the tape lying on its side, its front towards the lid's inside). */
     fun tapeM(s: CaseState) = frontM(s) * M4.translate(s.slide, 0f, -g.bt * POCKET_Z) * M4.rotZ(90f) * M4.rotY(180f)
 
-    private class Face(val m: M4, val w: Float, val h: Float, val draw: (Canvas, Float, Float) -> Unit)
+    private class Face(val key: String, val m: M4, val w: Float, val h: Float, val draw: (Canvas, Float, Float) -> Unit)
+
+    /*
+     * Each face is painted once into a picture (a "sprite") and every frame only places those pictures in 3D, which
+     * the GPU does cheaply. Painting text, gradients and art straight through a perspective every frame was what made
+     * the case stutter on the player. The back's picture is repainted only when its track list scrolls.
+     */
+    private val sprites = HashMap<String, Bitmap>()
+    private var backKey = ""
+    private var shadow: Bitmap? = null
+    private var flying: Bitmap? = null
+    private val spritePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val pts = FloatArray(8)
+
+    @Volatile private var released = false
+
+    private fun sprite(key: String, w: Float, h: Float, draw: (Canvas, Float, Float) -> Unit): Bitmap = synchronized(sprites) {
+        sprites[key] ?: run {
+            // a transparent pixel border, so the picture's edges come out smooth when it's turned
+            val bw = (w * SPRITE_K).toInt() + 2 * PAD; val bh = (h * SPRITE_K).toInt() + 2 * PAD
+            val bmp = Bitmap.createBitmap(bw.coerceAtLeast(1), bh.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+            val c = Canvas(bmp)
+            c.translate(PAD.toFloat(), PAD.toFloat()); c.scale(SPRITE_K, SPRITE_K)
+            draw(c, w, h)
+            sprites[key] = bmp
+            bmp
+        }
+    }
+
+    /** Paint the faces ahead of time (off the main thread), so the first frames don't have to. */
+    fun warm() {
+        if (released) return
+        sprite("front", g.bw, g.bh) { cv, w, h -> front(cv, w, h) }
+        sprite("side", g.bt, g.bh) { cv, w, h -> side(cv, w, h) }
+        sprite("rside", g.bt, g.bh) { cv, w, h -> rside(cv, w, h) }
+        shadowSprite()
+        backSprite(0f)
+        sprite("lid", g.bw, g.bh) { cv, w, h -> lidInner(cv, w, h) }
+        sprite("tray", g.bw, g.bh) { cv, w, h -> tray(cv, w, h) }
+        if (released) return
+        sprite("tape", tl, ts) { cv, w, h -> drawTape(cv, w, h) }
+    }
+
+    private fun backSprite(scroll: Float): Bitmap {
+        val key = "back@" + scroll.toInt()
+        synchronized(sprites) { if (key != backKey) { sprites.remove(backKey)?.recycle(); backKey = key } }
+        return sprite(key, g.bw, g.bh) { cv, w, h -> back(cv, w, h, scroll.toInt().toFloat()) }
+    }
+
+    /** The case's soft shadow, blurred once (at half size: it's all blur anyway). */
+    private fun shadowSprite(): Bitmap = synchronized(sprites) {
+        shadow ?: run {
+            val k = .5f; val pad = 80 * u
+            val bmp = Bitmap.createBitmap(((g.bw + 2 * pad) * k).toInt(), ((g.bh + 2 * pad) * k).toInt(), Bitmap.Config.ALPHA_8)
+            val c = Canvas(bmp); c.scale(k, k)
+            val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF000000.toInt(); maskFilter = BlurMaskFilter(40 * u, BlurMaskFilter.Blur.NORMAL) }
+            c.drawRect(pad, pad, pad + g.bw, pad + g.bh, p)
+            shadow = bmp
+            bmp
+        }
+    }
+
+    /** The tape as one picture at [scale] pixels per mm, for its flight into the deck. */
+    fun flyingTape(scale: Float): Bitmap = synchronized(sprites) {
+        flying?.takeIf { it.width == (Tape.W * scale).toInt() + 2 * PAD } ?: run {
+            if (released) return Bitmap.createBitmap(1, 1, Bitmap.Config.ALPHA_8)   // put away meanwhile: nothing to paint with
+            flying?.recycle()
+            val bmp = Bitmap.createBitmap((Tape.W * scale).toInt() + 2 * PAD, (Tape.H * scale).toInt() + 2 * PAD, Bitmap.Config.ARGB_8888)
+            val c = Canvas(bmp); c.translate(PAD.toFloat(), PAD.toFloat()); c.scale(scale, scale)
+            tape.draw(c, 0L, 1L, 0L, p = 0f)
+            flying = bmp
+            bmp
+        }
+    }
+
+    /** Draws [bmp] (a sprite of a [w] × [h] face, at [k] pixels per unit with a [pad] border) onto the screen corners [q]. */
+    private fun place(c: Canvas, bmp: Bitmap, q: FloatArray, w: Float, h: Float, k: Float, pad: Float, alpha: Int) {
+        pts[0] = pad; pts[1] = pad; pts[2] = pad + w * k; pts[3] = pad; pts[4] = pad + w * k; pts[5] = pad + h * k; pts[6] = pad; pts[7] = pad + h * k
+        mx.setPolyToPoly(pts, 0, q, 0, 4)
+        spritePaint.alpha = alpha
+        c.drawBitmap(bmp, mx, spritePaint)
+    }
+
+    /** The flying tape: its picture placed on the screen corners [q] of a [long] × [short] face. */
+    fun drawFlyingTape(c: Canvas, q: FloatArray, scale: Float, long: Float, short: Float) =
+        place(c, flyingTape(scale), q, long, short, 1f, PAD.toFloat(), 255)
 
     fun draw(c: Canvas, s: CaseState, alpha: Float = 1f) {
         val b = box(s)
         val faces = listOf(
-            Face(frontM(s), g.bw, g.bh) { cv, w, h -> front(cv, w, h) },
-            Face(frontM(s) * M4.rotY(180f), g.bw, g.bh) { cv, w, h -> lidInner(cv, w, h) },
-            Face(backM(s), g.bw, g.bh) { cv, w, h -> back(cv, w, h, s.listScroll) },
-            Face(b * M4.rotY(-90f) * M4.translate(0f, 0f, g.bw / 2), g.bt, g.bh) { cv, w, h -> side(cv, w, h) },
-            Face(b * M4.rotY(90f) * M4.translate(0f, 0f, g.bw / 2), g.bt, g.bh) { cv, w, h -> rside(cv, w, h) },
-            Face(b * M4.translate(0f, 0f, -g.bt / 2 + 4 * u), g.bw, g.bh) { cv, w, h -> tray(cv, w, h) },
-        ) + (if (s.tapeInLid) listOf(Face(tapeM(s), tl, ts) { cv, w, h -> drawTape(cv, w, h) }) else emptyList())
+            Face("front", frontM(s), g.bw, g.bh) { cv, w, h -> front(cv, w, h) },
+            Face("lid", frontM(s) * M4.rotY(180f), g.bw, g.bh) { cv, w, h -> lidInner(cv, w, h) },
+            Face("back", backM(s), g.bw, g.bh) { _, _, _ -> },
+            Face("side", b * M4.rotY(-90f) * M4.translate(0f, 0f, g.bw / 2), g.bt, g.bh) { cv, w, h -> side(cv, w, h) },
+            Face("rside", b * M4.rotY(90f) * M4.translate(0f, 0f, g.bw / 2), g.bt, g.bh) { cv, w, h -> rside(cv, w, h) },
+            Face("tray", b * M4.translate(0f, 0f, -g.bt / 2 + 4 * u), g.bw, g.bh) { cv, w, h -> tray(cv, w, h) },
+        ) + (if (s.tapeInLid) listOf(Face("tape", tapeM(s), tl, ts) { cv, w, h -> drawTape(cv, w, h) }) else emptyList())
 
         // the case's soft shadow on whatever's behind it
         val big = cam.quad(frontM(s), g.bw, g.bh)?.takeIf { facesYou(it) } ?: cam.quad(backM(s), g.bw, g.bh)
         if (big != null) {
-            val p = Path().apply { moveTo(big[0], big[1] + 30 * u); for (i in 1..3) lineTo(big[i * 2], big[i * 2 + 1] + 30 * u); close() }
-            paint.reset(); paint.isAntiAlias = true; paint.color = 0x000000; paint.alpha = (150 * alpha).toInt()
-            paint.maskFilter = BlurMaskFilter(40 * u, BlurMaskFilter.Blur.NORMAL)
-            c.drawPath(p, paint); paint.maskFilter = null
+            val q = FloatArray(8) { i -> big[i] + if (i % 2 == 1) 30 * u else 0f }
+            place(c, shadowSprite(), q, g.bw, g.bh, .5f, 80 * u * .5f, (150 * alpha).toInt())
         }
 
         val visible = faces.mapNotNull { f -> cam.quad(f.m, f.w, f.h)?.takeIf { facesYou(it) }?.let { q -> f to q } }
             .sortedBy { (f, _) -> f.m.apply(0f, 0f).z }
         val layer = if (alpha < 1f) c.saveLayerAlpha(null, (255 * alpha).toInt()) else -1
         for ((f, q) in visible) {
-            mx.setPolyToPoly(floatArrayOf(0f, 0f, f.w, 0f, f.w, f.h, 0f, f.h), 0, q, 0, 4)
-            c.save(); c.concat(mx); f.draw(c, f.w, f.h); c.restore()
+            val bmp = if (f.key == "back") backSprite(s.listScroll) else sprite(f.key, f.w, f.h, f.draw)
+            place(c, bmp, q, f.w, f.h, SPRITE_K, PAD.toFloat(), 255)
         }
         if (layer >= 0) c.restoreToCount(layer)
     }
@@ -462,9 +551,15 @@ class CaseRenderer(
     /** True when the front (not the back) is towards you. */
     fun frontShowing(s: CaseState) = cam.quad(frontM(s), g.bw, g.bh)?.let { facesYou(it) } == true
 
-    fun release() { blur?.recycle() }
+    fun release() {
+        released = true
+        blur?.recycle()
+        synchronized(sprites) { sprites.values.forEach { it.recycle() }; sprites.clear(); shadow?.recycle(); shadow = null; flying?.recycle(); flying = null }
+    }
 
     companion object {
+        private const val SPRITE_K = 1.25f   // sprite pixels per screen pixel: a little extra, so text stays crisp when the case is near
+        private const val PAD = 2
         fun mmss(ms: Long): String { val s = ms / 1000; return "%d:%02d".format(s / 60, s % 60) }
     }
 }

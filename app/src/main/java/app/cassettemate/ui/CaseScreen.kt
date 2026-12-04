@@ -154,6 +154,8 @@ private fun CaseStage(
             CassetteRenderer(d.look, deckS, portrait), d.scan, d.lettering)
     }
     DisposableEffect(cr) { onDispose { cr.tape.release(); cr.release() } }
+    // paint the case's faces and the flying tape in the background straight away, so the animation only places them
+    LaunchedEffect(cr) { withContext(Dispatchers.Default) { cr.warm(); cr.flyingTape(deckS) } }
     val bgBlur = remember(d) { d.art?.let { Bitmap.createScaledBitmap(if (it.config == Bitmap.Config.HARDWARE) it.copy(Bitmap.Config.ARGB_8888, false) else it, 16, 16, true) } }
 
     var caseRot by remember { mutableFloatStateOf(0f) }
@@ -308,10 +310,7 @@ private fun CaseStage(
                     }
                     val long = Tape.W * deckS; val short = Tape.H * deckS
                     val quad = cr.cam.quad(M4.of(q, t, s), long, short)
-                    if (quad != null) {
-                        val m = Matrix(); m.setPolyToPoly(floatArrayOf(0f, 0f, long, 0f, long, short, 0f, short), 0, quad, 0, 4)
-                        n.save(); n.concat(m); n.scale(deckS, deckS); cr.tape.draw(n, 0L, 1L, 0L, p = 0f); n.restore()
-                    }
+                    if (quad != null) cr.drawFlyingTape(n, quad, deckS, long, short)
                 }
             }
         }
