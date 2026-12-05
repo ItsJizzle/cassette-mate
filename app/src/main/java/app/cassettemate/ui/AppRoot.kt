@@ -195,7 +195,7 @@ fun AppRoot(watcher: SessionWatcher) {
                 Spacer(Modifier.width(12.dp))
                 TabButton("Player", tab == 0) { tab = 0 }
                 TabButton("Viewer", tab == 1) { tab = 1 }
-                TabButton("Artwork", tab == 3) { tab = 3 }
+                TabButton("Settings", tab == 3) { tab = 3 }
                 TabButton("Diagnostics", tab == 2) { tab = 2 }
                 Spacer(Modifier.width(12.dp))
                 ScreenOnButton()

@@ -73,6 +73,26 @@ class RenderShots {
         } finally { Finish.level = Finish.DEFAULT }
     }
 
+    /** Every pickable app icon from its real resources, as a launcher's rounded square shows it, on one sheet. */
+    @Test fun appIcons() {
+        assumeTrue(out != null)
+        val ctx = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val icons = app.cassettemate.ui.APP_ICONS
+        val n = 192; val gap = 16; val cols = 6
+        val sheet = Bitmap.createBitmap(cols * (n + gap) + gap, ((icons.size + cols - 1) / cols) * (n + gap) + gap, Bitmap.Config.ARGB_8888)
+        val c = Canvas(sheet); c.drawColor(0xFF222222.toInt())
+        icons.forEachIndexed { i, a ->
+            val b = Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888)
+            val ic = Canvas(b)
+            ic.clipPath(android.graphics.Path().apply { addRoundRect(android.graphics.RectF(0f, 0f, n.toFloat(), n.toFloat()), n * .23f, n * .23f, android.graphics.Path.Direction.CW) })
+            ic.drawColor(a.bg.toInt())
+            // the adaptive icon's 108 drawn at 1.5 times, so its middle 72 fills the square
+            ctx.getDrawable(a.fg)!!.apply { setBounds(-n / 4, -n / 4, n + n / 4, n + n / 4) }.draw(ic)
+            c.drawBitmap(b, (gap + (i % cols) * (n + gap)).toFloat(), (gap + (i / cols) * (n + gap)).toFloat(), null)
+        }
+        File(out, "app-icons.png").outputStream().use { sheet.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
     @Test fun renders() {
         assumeTrue(covers?.isDirectory == true && out != null)
         val files = covers!!.listFiles { f -> f.name.endsWith(".jpg") && !f.name.contains("cassette") }!!.sortedBy { it.name }

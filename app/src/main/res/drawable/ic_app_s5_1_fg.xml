@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- made by tools/icons/android.py from gen.py: edit there -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+<group android:translateX="18" android:translateY="18" android:scaleX=".45" android:scaleY=".45">
+<group android:translateX="80" android:translateY="80">
+<path android:pathData="M-56,0a56,56 0,1 1 112,0a56,56 0,1 1 -112,0z" android:fillColor="#FFF1EAD8"/>
+<path android:pathData="M-30.8,0a30.8,30.8 0,1 1 61.6,0a30.8,30.8 0,1 1 -61.6,0z" android:fillColor="#FF111214"/>
+<group android:rotation="0">
+<path android:pathData="M-2.09,-31.4h4.18a2.67,2.67 0,0 1 2.67,2.67v8.7a2.67,2.67 0,0 1 -2.67,2.67h-4.18a2.67,2.67 0,0 1 -2.67,-2.67v-8.7a2.67,2.67 0,0 1 2.67,-2.67z" android:fillColor="#FFF1EAD8"/>
+</group>
+<group android:rotation="60">
+<path android:pathData="M-2.09,-31.4h4.18a2.67,2.67 0,0 1 2.67,2.67v8.7a2.67,2.67 0,0 1 -2.67,2.67h-4.18a2.67,2.67 0,0 1 -2.67,-2.67v-8.7a2.67,2.67 0,0 1 2.67,-2.67z" android:fillColor="#FFF1EAD8"/>
+</group>
+<group android:rotation="120">
+<path android:pathData="M-2.09,-31.4h4.18a2.67,2.67 0,0 1 2.67,2.67v8.7a2.67,2.67 0,0 1 -2.67,2.67h-4.18a2.67,2.67 0,0 1 -2.67,-2.67v-8.7a2.67,2.67 0,0 1 2.67,-2.67z" android:fillColor="#FFF1EAD8"/>
+</group>
+<group android:rotation="180">
+<path android:pathData="M-2.09,-31.4h4.18a2.67,2.67 0,0 1 2.67,2.67v8.7a2.67,2.67 0,0 1 -2.67,2.67h-4.18a2.67,2.67 0,0 1 -2.67,-2.67v-8.7a2.67,2.67 0,0 1 2.67,-2.67z" android:fillColor="#FFF1EAD8"/>
+</group>
+<group android:rotation="240">
+<path android:pathData="M-2.09,-31.4h4.18a2.67,2.67 0,0 1 2.67,2.67v8.7a2.67,2.67 0,0 1 -2.67,2.67h-4.18a2.67,2.67 0,0 1 -2.67,-2.67v-8.7a2.67,2.67 0,0 1 2.67,-2.67z" android:fillColor="#FFF1EAD8"/>
+</group>
+<group android:rotation="300">
+<path android:pathData="M-2.09,-31.4h4.18a2.67,2.67 0,0 1 2.67,2.67v8.7a2.67,2.67 0,0 1 -2.67,2.67h-4.18a2.67,2.67 0,0 1 -2.67,-2.67v-8.7a2.67,2.67 0,0 1 2.67,-2.67z" android:fillColor="#FFF1EAD8"/>
+</group>
+</group>
+<path android:pathData="M107,44a5,5 0,1 1 10,0a5,5 0,1 1 -10,0z" android:fillColor="#FFFF3D8B"/>
+</group>
+</vector>

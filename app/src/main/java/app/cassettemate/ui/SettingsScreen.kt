@@ -90,6 +90,8 @@ internal fun SettingsScreen(library: Library) {
     var openArtist by remember { mutableStateOf<String?>(null) }
 
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item { Heading("App icon") }
+        item { Card { AppIconPicker() } }
         item { Heading("Artwork") }
         item {
             Card {

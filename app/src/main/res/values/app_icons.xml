@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- made by tools/icons/android.py -->
+<resources>
+    <color name="ic_app_h2f_bg">#FF0F4C4A</color>
+    <color name="ic_app_s5_0_bg">#FFF1EAD8</color>
+    <color name="ic_app_s5_1_bg">#FF111214</color>
+    <color name="ic_app_s5_2_bg">#FF0F4C4A</color>
+    <color name="ic_app_s5_3_bg">#FFFF6A1A</color>
+    <color name="ic_app_s5_4_bg">#FF1F3BD6</color>
+    <color name="ic_app_s2_0_bg">#FFE9A35B</color>
+    <color name="ic_app_s2_1_bg">#FF2A0F22</color>
+    <color name="ic_app_s2_2_bg">#FF8FF0D2</color>
+    <color name="ic_app_s2_3_bg">#FFE8FF3A</color>
+    <color name="ic_app_s2_4_bg">#FFE5322D</color>
+    <color name="ic_app_h1_0_bg">#FFFFD23F</color>
+    <color name="ic_app_h1_1_bg">#FFFF6A1A</color>
+    <color name="ic_app_h1_2_bg">#FF0F4C4A</color>
+    <color name="ic_app_h1_3_bg">#FFF1EAD8</color>
+    <color name="ic_app_h1_4_bg">#FFFF9EC4</color>
+    <color name="ic_app_h3_0_bg">#FFF1EAD8</color>
+    <color name="ic_app_h3_1_bg">#FF8FF0D2</color>
+    <color name="ic_app_h3_2_bg">#FF2A0F22</color>
+    <color name="ic_app_h3_3_bg">#FFFF6A1A</color>
+    <color name="ic_app_h3_4_bg">#FFE8FF3A</color>
+</resources>
