@@ -8,7 +8,7 @@ No ads, no analytics, no accounts. The code is public so the APK can be download
 
 ## Status
 
-The current release is **0.6.4** (see [Releases](https://github.com/ItsJizzle/cassette-mate/releases)).
+The current release is **0.6.5** (see [Releases](https://github.com/ItsJizzle/cassette-mate/releases)).
 
 | Phase | What | State |
 | --- | --- | --- |
@@ -20,7 +20,7 @@ The current release is **0.6.4** (see [Releases](https://github.com/ItsJizzle/ca
 | 5 | Artwork hunting, band logos, genre fonts, Namida playlists | done (0.5.0) |
 | 6 | Made-up cassette fronts for albums with no scan | done (0.6.0) |
 
-Since 0.6.0: media keys on the deck, a library button, smoother case and tape loading, a new icon, and a more real-looking cassette (paper labels, wound tape, moulded plastic).
+Since 0.6.0: media keys on the deck, a library button, smoother case and tape loading, a more real-looking cassette (paper labels, wound tape, moulded plastic), and a new app icon you can pick from 21 in Settings.
 
 ## Using it
 
@@ -49,14 +49,14 @@ Since 0.6.0: media keys on the deck, a library button, smoother case and tape lo
 - **Notification access** (to follow other players). Android only lets an app see other players' tracks this way.
   Cassette Mate never reads or keeps notifications. In the app: keys tray → `⋯` → **Viewer** → **Open notification
   access** → switch on Cassette Mate → **Allow** → Back.
-- **Saving art into your music folders** is optional and off until you allow it in the **Artwork** tab. It only ever
+- **Saving art into your music folders** is optional and off until you allow it in the **Settings** tab. It only ever
   *adds* `cassette.jpg`, `cover.jpg` (for albums with no cover at all) and `clearlogo.png`, never replacing anything.
 
 ## Going online
 
 Cassette Mate only goes online to look up missing artwork (MusicBrainz and the Cover Art Archive, TheAudioDB, and
-Discogs if you add your own token in the Artwork tab). Everything it finds is kept on the player, and lookups can be
-switched off in the Artwork tab. No ads, no analytics, no accounts.
+Discogs if you add your own token in the Settings tab). Everything it finds is kept on the player, and lookups can be
+switched off in the Settings tab. No ads, no analytics, no accounts.
 
 ## Troubleshooting
 
