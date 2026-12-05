@@ -74,6 +74,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import app.cassettemate.library.Album
 import androidx.compose.ui.platform.LocalDensity
+import app.cassettemate.cassette.Finish
 import app.cassettemate.diag.Diagnostics
 import app.cassettemate.library.Library
 import app.cassettemate.library.LibraryStore
@@ -407,6 +408,13 @@ private fun DiagnosticsScreen(state: ViewerState, watcher: SessionWatcher, libra
             BigButton("Refresh") { watcher.start(); refresh++; copied = false }
             if (!state.access) BigButton("Notification access") { openListenerSettings(ctx) }
             if (!Diagnostics.hasAudioPermission(ctx)) BigButton("Allow reading music") { askAudio.launch(Diagnostics.audioPermission()) }
+        }
+        Spacer(Modifier.height(10.dp))
+        // the cassette's finish: the realism one (the default) or the flatter one from before 0.6.4
+        val finish by Finish.changes.collectAsState()
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            TabButton("Cassette finish: Realism", finish >= 0 && Finish.v2) { Finish.set(ctx, 2); refresh++ }
+            TabButton("Cassette finish: Classic", finish >= 0 && !Finish.v2) { Finish.set(ctx, 1); refresh++ }
         }
         Spacer(Modifier.height(10.dp))
         Text(

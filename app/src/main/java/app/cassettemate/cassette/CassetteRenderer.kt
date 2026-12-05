@@ -56,6 +56,7 @@ class CassetteLook(
  */
 class CassetteRenderer(private val look: CassetteLook, private val pxPerMm: Float, private val upright: Boolean = false) {
     private val st = look.shell.style
+    private val v2 = Finish.v2
     private val opaque = st == ShellStyle.SOLID || st == ShellStyle.TWOTONE
     private val clear = st == ShellStyle.CLEAR
     private val shellCol = if (clear) hex("#eef4f7") else look.shell.shell.c()
@@ -118,13 +119,30 @@ class CassetteRenderer(private val look: CassetteLook, private val pxPerMm: Floa
             drawRect(0f, H * .5f, W, H, fill(it.c()))
             drawRect(0f, H * .5f - .15f, W, H * .5f + .15f, fill(black(.25f)))
         }
+        if (v2) mouldedMarks()
         if (opaque) {
-            drawRect(0f, 0f, W, H, pattern(Tiles.grain, 4.5f, BlendMode.OVERLAY, if (light) .55f else .8f))
+            if (v2) drawRect(0f, 0f, W, H, pattern(Tiles.stipple, Tiles.stipple.width / pxPerMm, BlendMode.OVERLAY, if (light) .38f else .55f))
+            else drawRect(0f, 0f, W, H, pattern(Tiles.grain, 4.5f, BlendMode.OVERLAY, if (light) .55f else .8f))
             drawRect(0f, 0f, W, H, fill(lin(0f, 0f, 0f, H, 0f to white(.12f), .4f to white(0f), 1f to black(.16f))))
+            if (v2) {
+                // one broad soft light from the top left, lifting the colour rather than washing it with white,
+                // and only the far corners falling away from it
+                val sh = look.shell.shell
+                val lit = sh.copy(s = minOf(1f, sh.s + .1f), l = minOf(.9f, sh.l + .12f))
+                drawRect(0f, 0f, W, H, fill(rad(W * .22f, -H * .2f, W * .9f, 0f to lit.c(.75f), .55f to lit.c(.2f), 1f to lit.c(0f))))
+                drawRect(0f, 0f, W, H, fill(rad(W * .5f, H * .45f, W * .64f, .8f to black(0f), 1f to black(if (light) .08f else .12f))))
+            }
         } else {
             drawRect(0f, 0f, W, H, fill(linBox(0f, 0f, W, H, 0f, 0f, .9f, 1f, 0f to white(.3f), .22f to white(.06f), .5f to white(0f), .85f to white(.04f), 1f to white(.14f))))
             drawPath(Path().apply { moveTo(6f, H); lineTo(30f, 0f); lineTo(38f, 0f); lineTo(14f, H); close() }, fill(white(if (clear) .07f else .05f)))
             drawPath(Path().apply { moveTo(60f, H); lineTo(84f, 0f); lineTo(86.5f, 0f); lineTo(62.5f, H); close() }, fill(white(.05f)))
+            if (v2) {
+                // thick plastic: the edge band glows where you look through more of it
+                // (in the plastic's own colour, richer, so tinted shells keep their colour; clear is just white)
+                val sh = look.shell.shell
+                val glow = if (clear) white(.2f) else sh.copy(s = minOf(1f, sh.s + .1f), l = minOf(.85f, sh.l + .2f)).c(.4f)
+                drawPath(rr(1f, 1f, W - 2f, H - 2f, 2.6f), stroke(glow, 1.3f).blur(.45f))
+            }
         }
         // the label sits in a shallow recess
         val rx = Tape.LX - .7f; val ry = Tape.LY - .7f; val rw = Tape.LW + 1.4f; val rh = Tape.LH + 1.4f
@@ -139,6 +157,11 @@ class CassetteRenderer(private val look: CassetteLook, private val pxPerMm: Floa
         stroke(black(.35f), .3f).let { drawLine(TRAP_TL, 49.6f, TRAP_BL, H, it); drawLine(TRAP_TR, 49.6f, TRAP_BR, H, it) }
         drawLine(TRAP_TR - .2f, 49.8f, TRAP_BR - .2f, H, stroke(black(.25f), .2f))
         fill(hex("#0b0b0c")).alpha(.85f).let { drawPath(rr(22.6f, 53f, 2f, 2f, .3f), it); drawPath(rr(75.8f, 53f, 2f, 2f, .3f), it) }
+        if (v2) for (x in listOf(22.6f, 75.8f)) {
+            // the hole's walls: the top one in its own shade, the bottom lip catching the light
+            drawLine(x + .15f, 53.2f, x + 1.85f, 53.2f, stroke(black(.7f), .32f))
+            drawLine(x + .2f, 54.92f, x + 1.8f, 54.92f, stroke(white(if (light) .55f else .28f), .1f))
+        }
         // moulded edges: light catches the top, shadow under the bottom
         drawPath(rr(.3f, .3f, W - .6f, H - .6f, 2.95f), stroke(linBox(0f, 0f, W, H, 0f, 0f, .3f, 1f, 0f to white(.55f), .5f to white(.08f), 1f to black(.45f)), .55f))
         drawPath(rr(1.7f, 1.7f, W - 3.4f, H - 3.4f, 2.2f), stroke(det(.14f), .18f))
@@ -160,14 +183,32 @@ class CassetteRenderer(private val look: CassetteLook, private val pxPerMm: Floa
         val win = rr(40f, 21.9f, 20.4f, 10.6f, .8f)
         drawPath(win, fill(linBox(40f, 21.9f, 20.4f, 10.6f, 0f, 0f, 1f, 1f, 0f to white(.34f), .4f to white(.05f), 1f to white(.14f))))
         drawPath(win, stroke(recess(40f, 21.9f, 20.4f, 10.6f), .35f))
+        if (v2 && !opaque) {
+            // the moulded rims round the hub holes and the window catch the light through see-through plastic
+            val rim = stroke(white(if (clear) .3f else .2f), .45f).blur(.22f)
+            drawCircle(HUB_L, HUB_Y, 7f, rim); drawCircle(HUB_R, HUB_Y, 7f, rim)
+            drawPath(rr(39.5f, 21.4f, 21.4f, 11.6f, 1.1f), rim)
+        }
         drawPath(Path().apply { moveTo(41.2f, 23.2f); lineTo(44.4f, 23.2f); lineTo(41.2f, 31.2f); close() }, fill(white(.12f)))
         drawLine(50.2f, 22.6f, 50.2f, 31.8f, stroke(white(.25f), .12f))
+        if (v2) {
+            // a window that's been handled: two hairline scuffs and the ghost of a thumb
+            stroke(white(.13f), .045f).round().let { drawLine(42.6f, 30.9f, 46.8f, 29.4f, it); drawLine(55.4f, 23.4f, 58.9f, 22.9f, it) }
+            drawCircle(56.4f, 29.6f, 2.1f, fill(white(.05f)).blur(.7f))
+        }
 
         // the label: a printed sticker with a soft shadow, a little sheen and a thin edge
         at(.12f, .22f) { drawPath(labelPath, fill(black(.55f)).blur(.35f)) }
         val s = save()
         clipPath(labelPath)
         LabelPainter(this, look.text, look.pal, look.art, look.smartY, pxPerMm, marquees).draw(look.layout)
+        if (v2) {
+            // paper fibre under and through the print, fainter on glossy photo labels; the cut edge a hair darker
+            val photo = look.layout.onArt && look.art != null
+            drawRect(Tape.LX, Tape.LY, Tape.LX + Tape.LW, Tape.LY + Tape.LH,
+                pattern(Tiles.paper, Tiles.paper.width / pxPerMm, BlendMode.MULTIPLY, if (photo) .5f else 1f))
+            drawPath(labelPath, stroke(black(if (photo) .2f else .12f), .6f).blur(.4f))
+        }
         drawRect(Tape.LX, Tape.LY, Tape.LX + Tape.LW, Tape.LY + Tape.LH,
             fill(linBox(Tape.LX, Tape.LY, Tape.LW, Tape.LH, 0f, 0f, .5f, 1f, 0f to white(.14f), .35f to white(0f), 1f to black(.1f))))
         restoreToCount(s)
@@ -177,7 +218,40 @@ class CassetteRenderer(private val look: CassetteLook, private val pxPerMm: Floa
             when (i) { Tape.LIST_SCREW -> listScrew(x, y); Tape.LIB_SCREW -> libScrew(x, y); else -> screw(x, y, SCREW_TURNS[i]) }
         }
         restoreToCount(s0)
+        // the shell's outline, broken where the bottom openings are: the head and rollers reach up through them, and
+        // a line across would cut straight through those
+        val s2 = save()
+        clipOutRect(44.4f, 58.2f, 56f, 64.2f); clipOutRect(31.8f, 59.6f, 36.2f, 64.6f); clipOutRect(64.2f, 59.6f, 68.6f, 64.6f)
         drawPath(rr(.1f, .1f, W - .2f, H - .2f, 3.15f), stroke(black(.65f), .22f))
+        restoreToCount(s2)
+    }
+
+    /**
+     * Raised marks moulded into the shell: the side letter in the lower left and the tape's direction arrow in the
+     * lower right. Solid plastic shows a raised face lit from the top left; see-through plastic only its edges.
+     */
+    private fun Canvas.mouldedMarks() {
+        val letter = Paint(TEXT_FLAGS).apply { typeface = Fonts.cond(700); textSize = 4.2f; textAlign = Paint.Align.CENTER }
+        val arrow = Path().apply {
+            moveTo(87.4f, 53.1f); lineTo(91f, 53.1f); lineTo(91f, 51.9f); lineTo(93.3f, 53.7f)
+            lineTo(91f, 55.5f); lineTo(91f, 54.3f); lineTo(87.4f, 54.3f); close()
+        }
+        val side = look.text.side.toString().trim()
+        fun Canvas.marks(p: Paint) {
+            if (side.isNotEmpty()) drawText(side, 9.8f, 55.6f, Paint(letter).apply { color = p.color; style = p.style; strokeWidth = p.strokeWidth })
+            drawPath(arrow, p)
+        }
+        if (opaque) {
+            // the raised face sits a touch lighter than the shell round it; its edges are rounded, so a little soft
+            val base = look.shell.shell2?.takeIf { st == ShellStyle.TWOTONE } ?: look.shell.shell
+            val face = base.copy(l = minOf(.95f, base.l + .03f)).c()
+            at(.13f, .15f) { marks(fill(black(if (light) .22f else .34f)).blur(.07f)) }
+            at(-.11f, -.11f) { marks(fill(white(if (light) .7f else .45f)).blur(.06f)) }
+            marks(fill(face))
+        } else {
+            at(-.06f, -.06f) { marks(stroke(white(if (clear) .35f else .28f), .1f)) }
+            at(.07f, .08f) { marks(stroke(black(.28f), .1f)) }
+        }
     }
 
     private fun recess(l: Float, t: Float, w: Float, h: Float) =
@@ -262,6 +336,27 @@ class CassetteRenderer(private val look: CassetteLook, private val pxPerMm: Floa
     private val packFill = fill(rad(0f, 0f, 1f, 0f to hex("#1a110c"), .55f to hex("#2a1c15"), .56f to hex("#2e1f17"), .8f to hex("#2b1d15"),
         .81f to hex("#33241b"), .95f to hex("#45322a"), 1f to hex("#8a6e5a")))
     private val packSheen = fill(lin(-1f, -1f, 1f, 1f, .15f to rgba(255, 240, 220, .16f), .45f to rgba(255, 240, 220, 0f), .85f to black(.25f)))
+    /** The wound layers, fixed to the full pack, so outer rings go as the tape winds off (drawn at the pack's real size). */
+    private val packRings: Paint? = if (!v2) null else {
+        val r = Rng(4242); val stops = mutableListOf(0f to black(0f))
+        var f = RH / RF
+        while (f < .995f) {
+            stops += f to (if (r.next() < .55f) black(.04f + r.next() * .14f) else rgba(255, 225, 195, .02f + r.next() * .07f))
+            f += .006f + r.next() * .02f
+        }
+        stops += 1f to black(0f)
+        fill(rad(0f, 0f, RF, *stops.toTypedArray()))
+    }
+    /**
+     * Tape's glossy edges light up along the radius that points at the light (top left) and the one opposite: a bow
+     * tie that stays put while the pack turns.
+     */
+    private val packBow: Paint? = if (!v2) null else {
+        val hi = rgba(255, 236, 214, .22f); val lo = rgba(255, 236, 214, .1f); val o = rgba(255, 236, 214, 0f)
+        fill(android.graphics.SweepGradient(0f, 0f,
+            intArrayOf(o, o, lo, o, o, hi, o, o),
+            floatArrayOf(0f, .07f, .125f, .18f, .57f, .625f, .68f, 1f)))
+    }
 
     private val hubCol = hex("#efeee8")
     private val hubFill = fill(hubCol)
@@ -280,8 +375,12 @@ class CassetteRenderer(private val look: CassetteLook, private val pxPerMm: Floa
 
     // the pack's shading is made once for a radius of 1, and the canvas is scaled to the pack (cheaper than a new gradient every frame)
     private fun Canvas.pack(cx: Float, r: Float) = at(cx, HUB_Y) {
+        if (packRings == null) { scale(r, r); drawCircle(0f, 0f, 1f, packFill); drawCircle(0f, 0f, 1f, packSheen); return@at }
+        val s = save(); scale(r, r); drawCircle(0f, 0f, 1f, packFill); restoreToCount(s)
+        drawCircle(0f, 0f, r, packRings)
         scale(r, r)
-        drawCircle(0f, 0f, 1f, packFill); drawCircle(0f, 0f, 1f, packSheen)
+        packBow?.let { drawCircle(0f, 0f, 1f, it) }
+        drawCircle(0f, 0f, 1f, packSheen)
     }
 
     /** Draws a hub part centred on 0,0 into its own small bitmap, so each frame only turns a picture. */

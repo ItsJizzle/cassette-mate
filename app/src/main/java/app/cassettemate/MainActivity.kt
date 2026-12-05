@@ -60,6 +60,7 @@ class MainActivity : ComponentActivity() {
         // screen round (the deck is drawn so it looks the same either side of the turn, so a cut doesn't show)
         window.attributes = window.attributes.also { it.rotationAnimation = android.view.WindowManager.LayoutParams.ROTATION_ANIMATION_JUMPCUT }
         app.cassettemate.cassette.Fonts.init(assets)
+        app.cassettemate.cassette.Finish.load(applicationContext)
         app.cassettemate.hunt.Finds.init(applicationContext)
         app.cassettemate.cassette.Lettering.init(applicationContext)
         devOrientation()

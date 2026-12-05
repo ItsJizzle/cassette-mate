@@ -80,8 +80,86 @@ internal class Rng(private var seed: Int) {
     }
 }
 
+/**
+ * Which finish the cassette is drawn with: 2, the default since 0.6.4, is the realism finish (fine plastic stipple lit
+ * in its own colour, paper fibre, wound tape packs, moulded marks, thick see-through edges); 1 is the flatter look
+ * from before, kept on a switch in Diagnostics. Read when a renderer is built, so set it before.
+ */
+object Finish {
+    const val DEFAULT = 2
+    @JvmStatic var level = DEFAULT
+    internal val v2 get() = level >= 2
+    /** Bumped on every switch, so the deck and the tape wall rebuild their cassettes. */
+    val changes = kotlinx.coroutines.flow.MutableStateFlow(0)
+    private fun prefs(ctx: android.content.Context) = ctx.applicationContext.getSharedPreferences("ui", android.content.Context.MODE_PRIVATE)
+    fun load(ctx: android.content.Context) { level = prefs(ctx).getInt("finish", DEFAULT) }
+    fun set(ctx: android.content.Context, l: Int) {
+        level = l; prefs(ctx).edit().putInt("finish", l).apply()
+        DeckFrames.reset(); changes.value++
+    }
+    val label get() = if (v2) "Realism" else "Classic (before 0.6.4)"
+}
+
+/**
+ * The deck's frame times while it animates, counted from the last finish switch, so the two finishes can be weighed
+ * on the player itself. A frame is slow when it comes more than half a refresh late.
+ */
+object DeckFrames {
+    @Volatile var frames = 0L; private set
+    @Volatile var slow = 0L; private set
+    @Volatile private var nanos = 0L
+    fun reset() { frames = 0; slow = 0; nanos = 0 }
+    fun add(interval: Long, period: Long) {
+        if (interval <= 0 || interval > 500_000_000L) return   // a pause, not a frame
+        frames++; nanos += interval
+        if (interval > period * 3 / 2) slow++
+    }
+    val avgMs get() = if (frames > 0) nanos / frames / 1e6 else 0.0
+}
+
 /** Textures, made once. */
 internal object Tiles {
+    /** Fine moulded-plastic stipple, meant to be drawn about one texel to a screen pixel (no shimmer, no sandpaper). */
+    val stipple: Bitmap by lazy {
+        val n = 256; val r = Rng(1234)
+        val px = IntArray(n * n) { val v = (128 + (r.next() + r.next() - 1f) * 40).roundToInt().coerceIn(0, 255); Color.rgb(v, v, v) }
+        val b = Bitmap.createBitmap(px, n, n, Bitmap.Config.ARGB_8888).copy(Bitmap.Config.ARGB_8888, true)
+        // a faint mottle from the moulding, much bigger than the stipple
+        val c = Canvas(b); val p = Paint(Paint.ANTI_ALIAS_FLAG).blur(10f)
+        repeat(26) {
+            p.color = if (r.next() < .5f) black(.05f) else white(.05f)
+            val x = r.next() * n; val y = r.next() * n; val rad = 14 + r.next() * 30
+            for (dx in listOf(-n, 0, n)) for (dy in listOf(-n, 0, n)) c.drawCircle(x + dx, y + dy, rad, p)
+        }
+        b
+    }
+
+    /**
+     * Paper: short fibres in every direction over a faint cloud, multiplied over the print. Its ground is all but white,
+     * so only the fibres darken anything: the label keeps its brightness.
+     */
+    val paper: Bitmap by lazy {
+        val n = 256; val r = Rng(808)
+        val px = IntArray(n * n) { val v = (252 + (r.next() - .5f) * 7).roundToInt().coerceIn(0, 255); Color.rgb(v, v, v) }
+        val b = Bitmap.createBitmap(px, n, n, Bitmap.Config.ARGB_8888).copy(Bitmap.Config.ARGB_8888, true)
+        val c = Canvas(b)
+        val cloud = Paint(Paint.ANTI_ALIAS_FLAG).blur(9f)
+        repeat(40) {
+            cloud.color = if (r.next() < .6f) black(.014f) else white(.5f)
+            val x = r.next() * n; val y = r.next() * n; val rad = 8 + r.next() * 22
+            for (dx in listOf(-n, 0, n)) for (dy in listOf(-n, 0, n)) c.drawCircle(x + dx, y + dy, rad, cloud)
+        }
+        val fibre = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = .7f; strokeCap = Paint.Cap.ROUND }
+        repeat(700) {
+            fibre.color = if (r.next() < .7f) black(.05f + r.next() * .05f) else white(.35f)
+            val x = r.next() * n; val y = r.next() * n
+            val a = r.next() * 6.283f; val l = 2 + r.next() * 7
+            val ex = x + kotlin.math.cos(a) * l; val ey = y + kotlin.math.sin(a) * l
+            for (dx in listOf(-n, 0, n)) for (dy in listOf(-n, 0, n)) c.drawLine(x + dx, y + dy, ex + dx, ey + dy, fibre)
+        }
+        b
+    }
+
     /** Matte plastic grain. */
     val grain: Bitmap by lazy {
         val n = 220; val r = Rng(99)

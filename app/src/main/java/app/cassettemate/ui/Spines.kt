@@ -62,7 +62,7 @@ object Spines {
 
     /** A small cassette for the Tapes wall, [w] pixels wide, drawn with the same renderer as the player. Blocking. */
     fun tape(a: Album, w: Int): Bitmap {
-        val key = "${a.key}@$w@${Finds.changes.value}@${HuntSettings.changes.value}"
+        val key = "${a.key}@$w@${Finds.changes.value}@${HuntSettings.changes.value}@${app.cassettemate.cassette.Finish.level}"
         tapes.get(key)?.let { return it }
         val art = AlbumArt.load(a, 640).bitmap
         val text = LabelText(a.tracks.first().title, a.artist, a.title, a.year?.toString() ?: "", 'A', 1, a.tracks.size, "Cassette Mate")

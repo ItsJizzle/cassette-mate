@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import app.cassettemate.cassette.CassetteLook
 import app.cassettemate.cassette.CassetteRenderer
 import app.cassettemate.cassette.DeckRenderer
+import app.cassettemate.cassette.Finish
 import app.cassettemate.cassette.LabelLayout
 import app.cassettemate.cassette.LabelText
 import app.cassettemate.cassette.Tape
@@ -51,6 +52,25 @@ class RenderShots {
         File(out, "$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
         if (wPx > hPx) sheet += b
         println("$name: ${look.shell.why}")
+    }
+
+    /** The same cassettes at the same moment in the classic finish (1) and the realism finish (2). */
+    @Test fun finishes() {
+        assumeTrue(covers?.isDirectory == true && out != null)
+        val files = covers!!.listFiles { f -> f.name.endsWith(".jpg") && !f.name.contains("cassette") }!!.sortedBy { it.name }
+        val re = Regex("""(.+?) - (.+?) \((\d{4})\)""")
+        val picks = listOf(0 to LabelLayout.ART_SMART, 3 to LabelLayout.ALBUM, 5 to LabelLayout.CLASSIC, 7 to LabelLayout.MIXTAPE, 8 to LabelLayout.KRAFT, 11 to LabelLayout.STRIPES)
+        try {
+            for (level in 1..2) {
+                Finish.level = level
+                for ((i, layout) in picks) {
+                    val f = files[i]; val m = re.find(f.nameWithoutExtension) ?: continue
+                    val (artist, album, year) = m.destructured
+                    val t = LabelText("Track ${i + 3} of the album, a fairly long title", artist, album, year, 'A', i + 3, 12, "Namida")
+                    shot("finish-$i-${layout.name.lowercase()}-v$level", BitmapFactory.decodeFile(f.absolutePath), t, layout, pos = .35f)
+                }
+            }
+        } finally { Finish.level = Finish.DEFAULT }
     }
 
     @Test fun renders() {

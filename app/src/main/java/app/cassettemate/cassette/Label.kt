@@ -1,6 +1,7 @@
 package app.cassettemate.cassette
 
 import android.graphics.Bitmap
+import android.graphics.BlendMode
 import android.graphics.BlurMaskFilter
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
@@ -93,6 +94,8 @@ class Marquee(
             glow?.let { g -> drawText(text, 0f, .25f, g) }
             outline?.let { o -> drawText(text, 0f, 0f, o) }
             drawText(text, 0f, 0f, fill)
+            // the paper's fibre runs through this ink too (made once with the strip, so it costs nothing per frame)
+            if (Finish.v2) drawPaint(pattern(Tiles.paper, Tiles.paper.width / pxPerMm, BlendMode.MODULATE))
         }
     }
     private val dst = RectF()
@@ -204,6 +207,7 @@ class LabelPainter(
     private fun thumb(x: Float, y: Float, s: Float) { art?.let { slice(it, RectF(x, y, x + s, y + s)) } }
     private fun rect(col: Int, top: Float = L.top, bottom: Float = L.bottom) = c.drawRect(L.left, top, L.right, bottom, fill(col))
     private fun paperTexture() {
+        if (Finish.v2) return // the realism finish lays real paper fibre over the whole label instead
         val dots = listOf(Triple(.7f, .9f, black(.07f) to .12f), Triple(2.1f, 2.2f, black(.06f) to .1f), Triple(2.5f, .4f, white(.2f) to .08f))
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
         var y = L.top

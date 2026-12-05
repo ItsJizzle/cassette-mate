@@ -298,7 +298,16 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
 
         var frame by remember { mutableLongStateOf(0L) }
         val animate = (playing || renderer.marquees.isNotEmpty()) && !viewing && !covered   // nothing to draw under the viewer or the library
-        LaunchedEffect(animate) { while (animate) withFrameMillis { frame = it } }
+        val frameView = androidx.compose.ui.platform.LocalView.current
+        LaunchedEffect(animate) {
+            // each frame's gap is counted too, to weigh the cassette finishes against each other (Diagnostics)
+            val period = (1e9 / (frameView.display?.refreshRate ?: 60f)).toLong()
+            var last = 0L
+            while (animate) withFrameNanos { t ->
+                if (last != 0L) app.cassettemate.cassette.DeckFrames.add(t - last, period)
+                last = t; frame = t / 1_000_000
+            }
+        }
 
         fun say(t: String) { badge = t; badgeN++ }
 
@@ -639,7 +648,8 @@ private fun buildDeckParts(art: Bitmap?, text: LabelText, layout: LabelLayout, d
 @Composable
 private fun rememberDeckParts(art: Bitmap?, aKey: String, text: LabelText, layout: LabelLayout, deck: DeckRenderer,
                               s: Float, fw: Float, fh: Float, gather: Boolean): DeckParts {
-    val want = Triple(aKey, text, layout)
+    val finish by app.cassettemate.cassette.Finish.changes.collectAsState()
+    val want = listOf(aKey, text, layout, finish)
     var parts by remember(deck) { mutableStateOf(buildDeckParts(art, text, layout, deck, s, fw, fh)) }
     var built by remember(deck) { mutableStateOf(want) }
     val gatherNow by rememberUpdatedState(gather)
