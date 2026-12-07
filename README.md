@@ -1,10 +1,27 @@
 # Cassette Mate
 
+![Cassette Mate: every album, a cassette. A yellow cassette playing in the deck](docs/showcase/01-hero.jpg)
+
 A music player for the HiBy R4 where every album is a cassette: pick a spine from the rack, the case slides out,
 the tape loads and plays as an animated cassette. It can also follow another player (Namida, HiByMusic and others)
 and show its track on the cassette.
 
 No ads, no analytics, no accounts. The code is public so the APK can be downloaded without signing in.
+
+## Showcase
+
+![The deck: the green screw opens the library, the red one the track list, the amber button ejects. Tap to play or pause, double-tap for the next label style, swipe to skip, swipe in from the right for the keys](docs/showcase/02-deck.jpg)
+
+![Eject and load: the tape's top edge tilts up and it slides away, showing the deck underneath](docs/showcase/03-eject.jpg)
+
+![The rack: albums as spines, an artist's drawer, the artists, mixtapes from playlists and a wall of tapes, across four organisers](docs/showcase/04-rack.jpg)
+
+![The case: its front with the track list beside it, the lid open with the tape coming out, and the six made-up cassette fronts](docs/showcase/05-case.jpg)
+
+![The five player lids, and one swinging open](docs/showcase/06-lids.jpg)
+
+The bands, albums and covers in these pictures are made up. Every screen is drawn by the app's own code
+(`ShowcaseShots.kt`), so they show `main` as it is now.
 
 ## Status
 
@@ -22,6 +39,10 @@ The current release is **0.6.5** (see [Releases](https://github.com/ItsJizzle/ca
 
 Since 0.6.0: media keys on the deck, a library button, smoother case and tape loading, a more real-looking cassette (paper labels, wound tape, moulded plastic), and a new app icon you can pick from 21 in Settings.
 
+On `main` and not in a release yet: a new titanium deck with a lamp behind the tape, the eject button and its animation,
+artist drawers with their own heading, a clear pocket in the case and an upright volume bar. The showcase above and
+**Using it** below describe `main`.
+
 ## Using it
 
 - **Library:** tap the green screw at the cassette's top left (through the lid too, if one is shut). It slides out the
@@ -34,6 +55,7 @@ Since 0.6.0: media keys on the deck, a library button, smoother case and tape lo
 - **Tapes and mixtapes:** tap one and it slides down into the deck, its top edge presses home, and it plays.
 - **Keys tray:** swipe in from the right side of the deck. Its `⋯` button opens the menu (Viewer, Artwork,
   Diagnostics).
+- **Player lids:** the keys tray also steps through five lids that shut over the cassette.
 - **Following another player:** when Namida, HiByMusic or another app starts playing, the cassette shows its track
   and the keys control it. Whatever you play in Cassette Mate itself stays on the deck, paused or not.
 - **Turned end for end:** the deck turns to match.
