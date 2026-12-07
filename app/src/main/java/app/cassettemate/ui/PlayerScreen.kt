@@ -15,6 +15,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.withFrameNanos
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.ui.MotionDurationScale
+import app.cassettemate.cassette.EjectFlight
 import android.graphics.Bitmap
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -111,6 +115,22 @@ private const val LID_OPEN_DEG = -104f
 private val LID_OPENING = CubicBezierEasing(.4f, 0f, .6f, 1f)
 private val LID_SHUTTING = CubicBezierEasing(.5f, 0f, .3f, 1.12f)
 
+/** Ejecting: the tape's way out, how long the bare deck shows, and the drop back in if nothing else is picked. */
+private const val EJECT_MS = 650
+private const val BARE_MS = 800L
+private const val DROP_MS = 450
+/** How far above or below the eject button a tap on the left plate still counts, mm. */
+private const val EJECT_HIT = 8f
+
+/**
+ * Runs [block]'s animations at the length they were written to be. Android's animation speed setting shortens them
+ * (the R4 has it at 0.5×), and an ejected tape is meant to be seen. Animations turned right off stay off.
+ */
+private suspend fun atFullSpeed(block: suspend () -> Unit) {
+    val set = currentCoroutineContext()[MotionDurationScale]?.scaleFactor ?: 1f
+    withContext(object : MotionDurationScale { override val scaleFactor = if (set == 0f) 0f else 1f }) { block() }
+}
+
 /** Which label style each album uses, remembered between runs. */
 internal class LabelMemory(ctx: Context) {
     private val prefs = ctx.getSharedPreferences("labels", Context.MODE_PRIVATE)
@@ -159,6 +179,7 @@ internal fun ownLabelText(album: Album, index: Int): LabelText {
  * The playing screen: the inside of a personal player with the cassette in it, driven by whatever the
  * other player (Namida etc.) is playing. Tap plays/pauses, double-tap changes the label style,
  * swipe left/right on the cassette skips tracks. The green screw (top left) opens the library, the red one the track list.
+ * The amber one on the deck itself ejects.
  */
 @Composable
 fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, covered: Boolean = false, hideTape: Boolean = false,
@@ -219,6 +240,8 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
         val headIn = remember { Animatable(0f) }
 
         DisposableEffect(deck) { onDispose { deck.release() } }
+        val flight = remember(fh, s) { EjectFlight(s, fh) }
+        DisposableEffect(flight) { onDispose { flight.release() } }
 
         val playing = info?.isPlaying == true
         // the lamp behind the tape window: warms up as playing starts, dies away a little quicker
@@ -347,8 +370,30 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
             }
             say(LIDS[lid])
         }
+        // Eject: 0 the tape is in the deck, 1 it's gone off the top and the deck is bare.
+        val out = remember { Animatable(0f) }
+        var ejectJob by remember { mutableStateOf<Job?>(null) }
+        var relid by remember { mutableStateOf(false) }   // the lid was shut when the tape was ejected
+        fun shutAgain() { if (relid) { relid = false; setLidOpen(false) } }
+        /** The tape is simply back in: something's playing, or another tape is on its way. */
+        suspend fun seat() {
+            ejectJob?.cancel(); ejectJob = null
+            ejected = false
+            out.snapTo(0f)
+        }
+        LaunchedEffect(playing, hideTape) { if (playing || hideTape) { seat(); shutAgain() } }
+        // the library shut with nothing picked: the same tape drops back in
+        LaunchedEffect(covered) {
+            if (covered || out.value == 0f || ejectJob?.isActive == true) return@LaunchedEffect
+            delay(450)   // the library slides off, and a tape picked from it has the time to arrive
+            atFullSpeed { out.animateTo(0f, tween(DROP_MS, easing = LinearEasing)) }
+            ejected = false
+            shutAgain()
+        }
+
         // a new tape (and the app opening): the lid is open as it goes in, then swings shut on it
         LaunchedEffect(albumKey) {
+            seat(); relid = false
             if (lidShown != null) { setLidOpen(true, instant = true); delay(280); setLidOpen(false) }
         }
         /** The CLOSE LID tab, in the cassette's millimetres: centred on the bottom edge of the screen. */
@@ -374,7 +419,22 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
             watcher.send(pkg, if (dir > 0) Transport.NEXT else Transport.PREVIOUS)
             say(if (dir > 0) "▶▶|" else "|◀◀")
         }
+        /** The tape lifts out and away, the bare deck shows for a moment, then the library comes out for another. */
+        fun eject() {
+            if (ejectJob?.isActive == true || out.value > 0f) return
+            live()?.let { watcher.send(it.pkg, Transport.PAUSE) }
+            keysOpen = false
+            ejectJob = scope.launch {
+                // a shut lid swings open first
+                if (lidShut()) { relid = true; setLidOpen(true); delay(LID_MS.toLong()) }
+                ejected = true   // the head drops away
+                atFullSpeed { out.animateTo(1f, tween(EJECT_MS, easing = LinearEasing)) }
+                delay(BARE_MS)
+                onLibrary()
+            }
+        }
         fun onKey(k: Key) {
+            if (k == Key.EJECT) return eject()
             val now = live() ?: return
             val pkg = now.pkg
             when (k) {
@@ -389,16 +449,7 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
                 }
                 Key.FF -> skip(1)
                 Key.REW -> skip(-1)
-                Key.EJECT -> {
-                    watcher.send(pkg, Transport.PAUSE)
-                    keysOpen = false
-                    // a shut lid swings open first, then the head drops away
-                    val wait = if (lidShut()) { setLidOpen(true); LID_MS - 80L } else 0L
-                    scope.launch { delay(wait); ejected = true }
-                    // the own player's tape comes out into its case; another player's, back to the library
-                    val own = ownAlbumNow.value
-                    scope.launch { delay(wait + 360); if (now.own && own != null) onCaseNow.value(own) else onLibrary() }
-                }
+                Key.EJECT -> Unit   // dealt with above
             }
         }
 
@@ -415,6 +466,7 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
         var tapJob by remember { mutableStateOf<Job?>(null) }
 
         fun tapAt(o: Offset) {
+            if (ejectJob?.isActive == true) return
             if (keysOpen) { keysOpen = false; return }
             val p = toTape(o)
             // the CLOSE LID tab, when the lid is open and out of the way
@@ -438,6 +490,15 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
                 tapJob?.cancel(); lastTap = 0
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 onLibrary()
+                return
+            }
+            // the eject button on the deck's left plate, answering over the whole plate beside it. A shut lid covers it,
+            // all but the clear one: if it can be seen it works, and the lid swings open for the tape.
+            val button = deck.ejectAt
+            if (button != null && (!lidShut() || lidShown == LidKind.CLEAR) && p.x < 0f && abs(p.y - button.second) < EJECT_HIT) {
+                tapJob?.cancel(); lastTap = 0
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                eject()
                 return
             }
             if (!onTape(p) || live() == null) return
@@ -464,6 +525,7 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
         }
 
         fun swipe(start: Offset, dx: Float, dy: Float) {
+            if (ejectJob?.isActive == true) return
             val adx = abs(dx); val ady = abs(dy)
             val tape = onTape(toTape(start))
             if (!upright) {
@@ -552,17 +614,25 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
             val pos = if (shownPos >= 0) shownPos.toLong() else info?.positionNow(now) ?: 0L
             drawIntoCanvas { c ->
                 val n = c.nativeCanvas
-                if (!hideTape) { val b0 = n.save(); n.translate(wPx / 2f, hPx / 2f); n.rotate(turnDeg); n.drawBitmap(parts.background, -fw / 2f, -fh / 2f, null); n.restoreToCount(b0) }
+                val gone = out.value
+                if (!hideTape && gone == 0f) { val b0 = n.save(); n.translate(wPx / 2f, hPx / 2f); n.rotate(turnDeg); n.drawBitmap(parts.background, -fw / 2f, -fh / 2f, null); n.restoreToCount(b0) }
                 val sv = n.save()
                 toTapeFrame(n)
                 val headDrop = (1f - headIn.value) * HEAD_DROP_MM
-                // while a tape flies in from its case, the deck is empty
-                if (hideTape) deck.drawEmpty(n, lamp.value, headDrop)
+                // while a tape flies in from its case, or once it's ejected, the deck is empty
+                if (hideTape || gone > 0f) deck.drawEmpty(n, lamp.value, headDrop)
                 else {
                     deck.drawUnder(n, renderer.opaque, lamp.value, headDrop)
                     renderer.draw(n, pos, dur, now, withBack = false)
                     val (left, right) = Tape.reelAngles(pos, dur)
                     deck.drawOver(n, lamp.value, left, right)
+                }
+                if (!hideTape && gone > 0f && gone < 1f) {
+                    // the ejected tape, over the bare deck
+                    n.save()
+                    n.translate(Tape.W / 2, Tape.H / 2); n.scale(1f / s, 1f / s)   // pixels from the deck's middle
+                    flight.draw(n, renderer, gone, pos, dur, now)
+                    n.restore()
                 }
                 val lr = lidR
                 if (lr != null) {

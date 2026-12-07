@@ -32,6 +32,9 @@ class DeckRenderer(private val vw: Float, private val vh: Float, private val pxP
     /** Width of the plate showing each side of the cassette's pocket. */
     private val side = (-x0 - 1.8f).coerceAtMost(11f)
 
+    /** Where the eject button is, on the plate left of the cassette (mm); null where the screen leaves it no room. */
+    val ejectAt: Pair<Float, Float>? get() = if (side > 4.5f) (-1.8f - side / 2) to EJECT_Y else null
+
     private val bmpPaint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val turnPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
     private val pictures = mutableListOf<Bitmap>()
@@ -162,8 +165,28 @@ class DeckRenderer(private val vw: Float, private val vh: Float, private val pxP
             drawPath(block, fill(linBox(inner - w, 34f, w * 2, 26f, 0f, 0f, 1f, 1f, 0f to hex("#4a4845"), .5f to hex("#1f1e1c"), 1f to hex("#0f0f0e"))))
             drawPath(block, stroke(white(.18f), .18f))
             screw(cx, 8f, 1.25f, if (dir > 0) 15f else 58f)
-            engrave(if (dir > 0) "AUTO REVERSE" else "STEREO CASSETTE DECK", cx, 21f, 1.55f)
+            // the left plate's lettering sits a little higher, to leave the eject button its room
+            engrave(if (dir > 0) "AUTO REVERSE" else "STEREO CASSETTE DECK", cx, if (dir > 0) 18.5f else 21f, 1.55f)
         }
+        ejectAt?.let { (x, y) -> ejectButton(x, y, (side / 2 - .3f).coerceAtMost(3f) / 2.3f) }
+    }
+
+    /** The eject button: a screw like the cassette's two buttons, on an amber washer with the eject sign cut in its head. */
+    private fun Canvas.ejectButton(x: Float, y: Float, k: Float) = at(x, y) {
+        scale(k, k)
+        drawCircle(0f, 0f, 2.3f, fill(black(.6f)))
+        drawCircle(0f, 0f, 2.35f, stroke(lin(-2.3f, -2.3f, 2.3f, 2.3f, 0f to black(.55f), .5f to black(.2f), 1f to white(.7f)), .22f))
+        drawCircle(.22f, .26f, 1.98f, fill(black(.55f)).blur(.18f))
+        drawCircle(0f, 0f, 1.98f, fill(radBox(0f, 0f, 1.98f, .35f, .3f, .5f, 0f to hex("#ffd98a"), .55f to hex("#d08f1c"), 1f to hex("#5e3c06"))))
+        drawCircle(0f, 0f, 1.98f, stroke(black(.55f), .1f))
+        drawCircle(.12f, .16f, 1.34f, fill(black(.5f)).blur(.18f))
+        drawCircle(0f, 0f, 1.34f, fill(radBox(0f, 0f, 1.34f, .36f, .32f, .62f, 0f to hex("#e9eae6"), .45f to hex("#a3a4a0"), .85f to hex("#5d5e5c"), 1f to hex("#3a3b3a"))))
+        val sign = Path().apply {
+            moveTo(0f, -.78f); lineTo(.76f, .18f); lineTo(-.76f, .18f); close()
+            addRect(-.76f, .42f, .76f, .72f, Path.Direction.CW)
+        }
+        at(.07f, .09f) { drawPath(sign, fill(white(.45f))) }
+        drawPath(sign, fill(hex("#222224")))
     }
 
     /** The cassette's shadow on the plate, for under its back half (an empty deck has none). */
@@ -306,5 +329,6 @@ class DeckRenderer(private val vw: Float, private val vh: Float, private val pxP
 
     private companion object {
         val LAMP_BARS = floatArrayOf(44.4f, 55.2f)
+        const val EJECT_Y = 30.6f
     }
 }
