@@ -24,7 +24,8 @@ Since 0.6.0: media keys on the deck, a library button, smoother case and tape lo
 
 ## Using it
 
-- **Library:** tap the green screw at the cassette's top left (or the rack tab on the left edge). Tap a spine and
+- **Library:** tap the green screw at the cassette's top left (through the lid too, if one is shut). It slides out the
+  way you're holding the player, from the bottom when upright and from the left on its side. Tap a spine and
   its case slides out; tap the case, or a track on its insert, to load the tape and play.
 - **On the cassette:** tap to play or pause, swipe left or right to change track, double-tap for the next label
   style. The red screw at the top right opens the track list.

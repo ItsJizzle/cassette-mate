@@ -110,7 +110,7 @@ private class OrgStyle(
     val screen: Brush, val rack: Brush, val rackRadius: Float, val slot: Brush, val slotRadius: Float,
     val lip: Brush, val lipH: Float, val lipOut: Float,
     val nav: Brush, val btn: Brush, val btnText: Color, val btnOn: Brush, val btnOnText: Color, val ring: Color, val btnDrop: Color,
-    val head: Color, val sub: Color, val peek: Brush,
+    val head: Color, val sub: Color,
 )
 
 private fun v(vararg c: Long) = Brush.verticalGradient(c.map { Color(it) })
@@ -124,7 +124,7 @@ private fun styleOf(o: Organiser): OrgStyle = when (o) {
         lip = v(0xFFA2703F, 0xFF7B5130), lipH = 9f, lipOut = 4f,
         nav = v(0xFF5C391C, 0xFF4A2D16), btn = v(0xFFC9C6BD, 0xFF9D9A91), btnText = Color(0xFF2B2A27),
         btnOn = v(0xFFF2EAD8, 0xFFD5CAB0), btnOnText = Color.Black, ring = Color(0xFFF6D27A), btnDrop = Color(0xFF2E1C0D),
-        head = Color(0xFFF3E6D0), sub = Color(0xFFC8B597), peek = v(0xFF8A5A31, 0xFF6A4122),
+        head = Color(0xFFF3E6D0), sub = Color(0xFFC8B597),
     )
     Organiser.NYLON -> OrgStyle(
         screen = v(0xFF111214, 0xFF111214), rack = v(0xFF1D1E21, 0xFF1D1E21), rackRadius = 18f,
@@ -132,7 +132,7 @@ private fun styleOf(o: Organiser): OrgStyle = when (o) {
         lip = v(0xFF64666B, 0xFF3C3E42), lipH = 8f, lipOut = 4f,
         nav = v(0xFF202125, 0xFF141518), btn = v(0xFF4A4C51, 0xFF323438), btnText = Color(0xFFD9DADD),
         btnOn = v(0xFFE1E2E5, 0xFFA9ABB0), btnOnText = Color(0xFF111111), ring = Color(0xFF8F9196), btnDrop = Color(0xFF08090A),
-        head = Color(0xFFE4E5E8), sub = Color(0xFFA0A2A8), peek = v(0xFF2A2B2F, 0xFF17181B),
+        head = Color(0xFFE4E5E8), sub = Color(0xFFA0A2A8),
     )
     Organiser.YELLOW -> OrgStyle(
         screen = v(0xFFC99700, 0xFFC99700), rack = v(0xFFFFD424, 0xFFF1B800), rackRadius = 20f,
@@ -140,7 +140,7 @@ private fun styleOf(o: Organiser): OrgStyle = when (o) {
         lip = v(0xFFFFE36B, 0xFFE8AD00), lipH = 10f, lipOut = 2f,
         nav = v(0xFFE6AA00, 0xFFC48F00), btn = v(0xFF2E2F33, 0xFF18191C), btnText = Color(0xFFFFD21F),
         btnOn = v(0xFF45474C, 0xFF26272B), btnOnText = Color(0xFFFFF2A8), ring = Color(0xFFFFF2A8), btnDrop = Color(0xFF7A5800),
-        head = Color(0xFF3A2A00), sub = Color(0xFF6B5000), peek = v(0xFFFFD424, 0xFFE0A600),
+        head = Color(0xFF3A2A00), sub = Color(0xFF6B5000),
     )
     Organiser.ACRYLIC -> OrgStyle(
         screen = Brush.radialGradient(listOf(Color(0xFF1D2229), Color(0xFF0A0C0F))),
@@ -149,7 +149,7 @@ private fun styleOf(o: Organiser): OrgStyle = when (o) {
         lip = vs(0f to 0xFFF6F8FA, .5f to 0xFF9BA1A7, 1f to 0xFF565B61), lipH = 6f, lipOut = 4f,
         nav = v(0xFF24282E, 0xFF121418), btn = v(0xFFE9ECEF, 0xFF9EA4AA), btnText = Color(0xFF1D2024),
         btnOn = v(0xFFFFFFFF, 0xFFCFD4D9), btnOnText = Color(0xFF1D2024), ring = Color(0xFF8FD0FF), btnDrop = Color.Black,
-        head = Color(0xFFE4E9EF), sub = Color(0xFF9AA4AE), peek = v(0xFFE9ECEF, 0xFF7D8389),
+        head = Color(0xFFE4E9EF), sub = Color(0xFF9AA4AE),
     )
 }
 
@@ -666,29 +666,4 @@ private fun EmptyState(e: Empty, st: OrgStyle, u: Float, onAllow: () -> Unit) {
             ) { Text("ALLOW READING MUSIC", color = st.btnOnText, fontFamily = CondFont, fontWeight = FontWeight.Bold, fontSize = sp(24 * u), letterSpacing = .1.em) }
         }
     }
-}
-
-/** The strip of the rack that peeks in at the edge of the player (bottom when upright, left on its side): tap to open the library. */
-@Composable
-fun RackPeek(library: Library, portrait: Boolean, u: Float, modifier: Modifier = Modifier, onOpen: () -> Unit) {
-    val ctx = LocalContext.current
-    val st = styleOf(loadOrganiser(ctx))
-    val density = LocalDensity.current
-    fun d(px: Float) = with(density) { px.toDp() }
-    val albums = library.albums.take(14)
-    val cols = albums.map { a -> produceState(Spines.cached(a)?.colours?.bg, a.key) { if (value == null) value = withContext(Dispatchers.IO) { Spines.load(a).colours.bg } } }
-    val len = if (portrait) 560 * u else 750 * u * .72f
-    Box(
-        modifier.then(if (portrait) Modifier.width(d(len)).height(d(20 * u)) else Modifier.width(d(20 * u)).height(d(len)))
-            .shadow(d(12 * u), RoundedCornerShape(if (portrait) d(6 * u) else 0.dp))
-            .clip(if (portrait) RoundedCornerShape(topStart = d(6 * u), topEnd = d(6 * u)) else RoundedCornerShape(topEnd = d(6 * u), bottomEnd = d(6 * u)))
-            .background(st.peek).clickable(onClick = onOpen)
-            .drawBehind {
-                cols.forEachIndexed { k, c ->
-                    val col = Color(c.value ?: return@forEachIndexed)
-                    if (portrait) drawRoundRect(col, Offset(size.width * (.04f + k * .07f), size.height - 10 * u), Size(size.width * .06f, 12 * u), CornerRadius(2 * u))
-                    else drawRoundRect(col, Offset(-2 * u, size.height * (.04f + k * .07f)), Size(12 * u, size.height * .06f), CornerRadius(2 * u))
-                }
-            },
-    )
 }

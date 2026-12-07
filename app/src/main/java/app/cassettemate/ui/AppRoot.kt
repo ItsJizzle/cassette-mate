@@ -1,5 +1,12 @@
 package app.cassettemate.ui
 
+import androidx.compose.ui.graphics.CompositingStrategy
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.flow.first
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.derivedStateOf
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Context
@@ -114,13 +121,16 @@ fun AppRoot(watcher: SessionWatcher) {
         // 0 = the cassette player (full screen), 1 = plain viewer, 2 = diagnostics
         var tab by rememberSaveable { mutableIntStateOf(0) }
         var libOpen by rememberSaveable { mutableStateOf(false) }
-        var viewingArt by remember { mutableStateOf(false) }   // full-screen art: nothing of the library over it
+        val libIn = remember { Animatable(0f) }                // the library: 0 off the screen, 1 right on it
+        val libShowing by remember { derivedStateOf { libIn.value > 0f } }
         // the case that's out (and where its spine was), and the album whose tape is in the air on its way to the deck
         // (the deck shows no tape of its own until it lands)
         var case by remember { mutableStateOf<Pair<Album, androidx.compose.ui.geometry.Rect?>?>(null) }
-        // only the library and the case turn with the device; everything else stays landscape
-        val rotFree = libOpen || case != null
-        LaunchedEffect(rotFree) { (ctx as? app.cassettemate.MainActivity)?.followRotation(rotFree) }
+        // Only the library and the case turn with the device; everything else stays landscape. The screen doesn't turn
+        // back until the library has slid right off it.
+        val rotFree = libOpen || libShowing || case != null
+        val held = if (rotFree) Hold.held.intValue else -1
+        LaunchedEffect(rotFree, held) { (ctx as? app.cassettemate.MainActivity)?.followRotation(rotFree) }
         var landing by remember { mutableStateOf<Album?>(null) }
         // once the tape is in the air the rack goes at once, not sliding, so the deck shows through as the case fades
         var libQuiet by remember { mutableStateOf(false) }
@@ -142,27 +152,33 @@ fun AppRoot(watcher: SessionWatcher) {
                     PlayerScreen(
                         state, watcher, library, covered = libOpen || (case != null && landing == null), hideTape = landing != null,
                         onMenu = { tab = 1 }, onLibrary = { libOpen = true }, onCase = { a -> case = a to null },
-                        onViewer = { viewingArt = it },
                     )
                 }
-                if (!libOpen && !viewingArt && !library.isEmpty) RackPeek(
-                    library, portrait, u, Modifier.align(if (portrait) Alignment.BottomCenter else Alignment.CenterStart),
-                ) { libOpen = true }
                 // The library stays built once it's been made (a moment after the app opens), waiting off the edge of the
                 // screen, so it slides out as soon as it's asked for (building it on the spot held the R4 up for a third
                 // of a second). Off screen it can't be touched, and it's not drawn.
                 var libMade by remember { mutableStateOf(false) }
                 LaunchedEffect(Unit) { delay(1200); libMade = true }
-                val libIn = remember { Animatable(0f) }
+                val portraitNow by rememberUpdatedState(portrait)
                 LaunchedEffect(libOpen) {
-                    if (libOpen) libIn.animateTo(1f, tween(480, easing = CubicBezierEasing(.16f, .84f, .3f, 1f)))
-                    else libIn.animateTo(0f, tween(380, easing = CubicBezierEasing(.45f, 0f, .7f, .6f)))
+                    if (libOpen) {
+                        // If the screen has to turn for how the player's held, it turns first, while the rack is still
+                        // off it (a cut that doesn't show), and the rack is laid out before it starts to move.
+                        if (libIn.value == 0f) {
+                            val upright = Hold.held.intValue % 180 == 0
+                            withTimeoutOrNull(600) { snapshotFlow { portraitNow }.first { it == upright } }
+                            withFrameNanos { }; withFrameNanos { }
+                        }
+                        libIn.animateTo(1f, tween(380, easing = CubicBezierEasing(.16f, .84f, .3f, 1f)))
+                    } else libIn.animateTo(0f, tween(300, easing = CubicBezierEasing(.45f, 0f, .7f, .6f)))
                 }
                 if (libMade || libOpen) Box(
                     Modifier.fillMaxSize().graphicsLayer {
                         val away = 1f - libIn.value
                         if (portrait) translationY = size.height * away else translationX = -size.width * away
                         alpha = if (libQuiet || caseCovers || libIn.value == 0f) 0f else 1f
+                        // on the move, the rack is drawn once into a picture and only that is slid
+                        compositingStrategy = if (libIn.value > 0f && libIn.value < 1f) CompositingStrategy.Offscreen else CompositingStrategy.Auto
                     },
                 ) {
                     LibraryScreen(

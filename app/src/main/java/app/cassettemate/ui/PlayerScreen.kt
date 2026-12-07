@@ -162,7 +162,7 @@ internal fun ownLabelText(album: Album, index: Int): LabelText {
  */
 @Composable
 fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, covered: Boolean = false, hideTape: Boolean = false,
-                 onMenu: () -> Unit, onLibrary: () -> Unit, onCase: (Album) -> Unit = {}, onViewer: (Boolean) -> Unit = {}) {
+                 onMenu: () -> Unit, onLibrary: () -> Unit, onCase: (Album) -> Unit = {}) {
     val ctx = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val memory = remember { LabelMemory(ctx) }
@@ -190,7 +190,6 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
     val aKey = artKey(art)
     var badge by remember { mutableStateOf<String?>(null) }
     var viewing by remember { mutableStateOf(false) }   // the art viewer is open
-    LaunchedEffect(viewing) { onViewer(viewing) }
     var badgeN by remember { mutableIntStateOf(0) }
     LaunchedEffect(badgeN) { if (badgeN > 0) { delay(650); badge = null } }
 
@@ -432,9 +431,10 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
                 setLidOpen(true)
                 return
             }
-            // the green library screw, top left: opens the library (works with nothing playing too)
+            // the green library screw, top left: opens the library (works with nothing playing too, and through a shut
+            // lid, as it's the one way in: that corner of the screen, whether or not the lid lets you see the screw)
             val (bx, by) = CassetteRenderer.libScrewAt
-            if (!lidShut() && hypot(p.x - bx, p.y - by) < Tape.LIST_HIT) {
+            if (hypot(p.x - bx, p.y - by) < Tape.LIST_HIT) {
                 tapJob?.cancel(); lastTap = 0
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 onLibrary()

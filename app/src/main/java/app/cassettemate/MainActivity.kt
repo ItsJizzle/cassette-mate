@@ -37,14 +37,18 @@ class MainActivity : ComponentActivity() {
 
     /**
      * The deck and the menu screens stay landscape, locked the way round the player is held so they never flip.
-     * The library and the case ([free]) turn with the device, but only if auto-rotate is on in Android's settings.
+     * The library and the case ([free]) come out the way the player is held ([Hold.held]), whether or not Android's
+     * auto-rotate is on: with it off, following Android swung them to portrait however the player was being held.
      */
     fun followRotation(free: Boolean) {
         if (devOrient) return
         if (free) { displayTurn().takeIf { it == 90 || it == 270 }?.let { lastLand = it } }
-        requestedOrientation = if (free) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_USER
-            else if (deckLandscape() == 270) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
-            else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        requestedOrientation = when (if (free) app.cassettemate.ui.Hold.held.intValue else deckLandscape()) {
+            0 -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            180 -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT
+            270 -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
+            else -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        }
     }
 
     private lateinit var watcher: SessionWatcher
@@ -111,7 +115,11 @@ class MainActivity : ComponentActivity() {
     private fun devPlayer() {
         if (!BuildConfig.APPLICATION_ID.endsWith(".dev")) return
         // `--ei turn 0|90|180|270` acts as if the player were held that way round (until it's next moved)
-        intent?.getIntExtra("turn", -1)?.takeIf { it >= 0 }?.let { app.cassettemate.ui.Hold.turn.intValue = it; intent?.removeExtra("turn") }
+        intent?.getIntExtra("turn", -1)?.takeIf { it >= 0 }?.let {
+            app.cassettemate.ui.Hold.turn.intValue = it
+            app.cassettemate.ui.Hold.held.intValue = (displayTurn() + it) % 360
+            intent?.removeExtra("turn")
+        }
         // `--es mkey next|prev|play` shows that media key pressed on the key bar, without sending it to any player
         intent?.getStringExtra("mkey")?.let { k ->
             val code = when (k) { "next" -> android.view.KeyEvent.KEYCODE_MEDIA_NEXT; "prev" -> android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS; else -> android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE }
