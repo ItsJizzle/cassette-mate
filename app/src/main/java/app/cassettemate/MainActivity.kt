@@ -62,6 +62,7 @@ class MainActivity : ComponentActivity() {
         window.attributes = window.attributes.also { it.rotationAnimation = android.view.WindowManager.LayoutParams.ROTATION_ANIMATION_JUMPCUT }
         app.cassettemate.cassette.Fonts.init(assets)
         app.cassettemate.cassette.Finish.load(applicationContext)
+        app.cassettemate.cassette.DeckMotion.load(applicationContext)
         app.cassettemate.hunt.Finds.init(applicationContext)
         app.cassettemate.cassette.Lettering.init(applicationContext)
         devOrientation()

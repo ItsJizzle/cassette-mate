@@ -34,6 +34,8 @@ Since 0.6.0: media keys on the deck, a library button, smoother case and tape lo
   and the keys control it. Whatever you play in Cassette Mate itself stays on the deck, paused or not.
 - **Held upright:** the deck stays sideways, and a home bar appears on the player's real bottom edge. The volume
   buttons show an upright volume bar there too (drag along it, or keep pressing).
+- **Tape motion:** the playing tape is redrawn 30 times a second, to go easy on the battery. The menu's settings
+  can set it to 60 for slightly smoother reels.
 
 ## Download and install on the R4
 

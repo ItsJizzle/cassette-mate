@@ -101,8 +101,23 @@ object Finish {
 }
 
 /**
- * The deck's frame times while it animates, counted from the last finish switch, so the two finishes can be weighed
- * on the player itself. A frame is slow when it comes more than half a refresh late.
+ * How often the playing deck is redrawn: every other screen refresh (30 a second), or every one. Only the steady
+ * running of the tape is held back; the head, the lid and winding move at the screen's full rate either way.
+ * At 30 the R4 spends about a third less processor time on a playing tape.
+ */
+object DeckMotion {
+    var half = true; private set
+    private fun prefs(ctx: android.content.Context) = ctx.applicationContext.getSharedPreferences("ui", android.content.Context.MODE_PRIVATE)
+    fun load(ctx: android.content.Context) { half = prefs(ctx).getBoolean("fps30", true) }
+    fun set(ctx: android.content.Context, on: Boolean) {
+        half = on; prefs(ctx).edit().putBoolean("fps30", on).apply()
+        DeckFrames.reset()
+    }
+}
+
+/**
+ * The deck's frame times while it animates, counted from the last finish or motion switch, so they can be weighed
+ * on the player itself. A frame is slow when it comes more than half a frame late.
  */
 object DeckFrames {
     @Volatile var frames = 0L; private set

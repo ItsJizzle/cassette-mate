@@ -303,10 +303,15 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
         LaunchedEffect(animate) {
             // each frame's gap is counted too, to weigh the cassette finishes against each other (Diagnostics)
             val period = (1e9 / (frameView.display?.refreshRate ?: 60f)).toLong()
+            val half = app.cassettemate.cassette.DeckMotion.half
             var last = 0L
-            while (animate) withFrameNanos { t ->
-                if (last != 0L) app.cassettemate.cassette.DeckFrames.add(t - last, period)
-                last = t; frame = t / 1_000_000
+            while (animate) {
+                withFrameNanos { t ->
+                    if (last != 0L) app.cassettemate.cassette.DeckFrames.add(t - last, if (half) period * 2 else period)
+                    last = t; frame = t / 1_000_000
+                }
+                // sit out the next screen refresh: waiting a little over one means the one after is the next taken
+                if (half) delay(period * 6 / 5 / 1_000_000)
             }
         }
 

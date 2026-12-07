@@ -43,6 +43,7 @@ object Diagnostics {
 
         section("Cassette finish")
         kv("Finish", "${app.cassettemate.cassette.Finish.label} (${app.cassettemate.cassette.Finish.level})")
+        kv("Tape motion", if (app.cassettemate.cassette.DeckMotion.half) "30 a second" else "60 a second")
         app.cassettemate.cassette.DeckFrames.let { f ->
             kv("Deck frames since switch", if (f.frames == 0L) "none yet (play a tape for a minute)"
                 else "${f.frames}, avg ${"%.2f".format(f.avgMs)} ms, slow ${f.slow} (${"%.1f".format(100.0 * f.slow / f.frames)}%)")

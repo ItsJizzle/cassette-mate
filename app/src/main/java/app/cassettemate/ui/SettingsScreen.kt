@@ -49,6 +49,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.cassettemate.cassette.ArtistLettering
+import app.cassettemate.cassette.DeckMotion
 import app.cassettemate.cassette.Letterface
 import app.cassettemate.cassette.Lettering
 import app.cassettemate.hunt.Find
@@ -88,8 +89,21 @@ internal fun SettingsScreen(library: Library) {
         }
     }
     var openArtist by remember { mutableStateOf<String?>(null) }
+    var half by remember { mutableStateOf(DeckMotion.half) }
 
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item { Heading("Tape motion") }
+        item {
+            Card {
+                Text("How often the playing tape is redrawn. The picture is the same either way: 30 is easier on the battery, " +
+                    "60 turns the reels and scrolls long titles a little more smoothly.", color = Dim, fontSize = 14.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    for ((on, name) in listOf(true to "30 a second", false to "60 a second")) {
+                        TabButton(if (half == on) "$name ✓" else name, half == on) { DeckMotion.set(ctx, on); half = on }
+                    }
+                }
+            }
+        }
         item { Heading("App icon") }
         item { Card { AppIconPicker() } }
         item { Heading("Artwork") }
