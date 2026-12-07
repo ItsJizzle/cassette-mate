@@ -171,7 +171,7 @@ internal fun ownLabelText(album: Album, index: Int): LabelText {
 /**
  * The playing screen: the inside of a personal player with the cassette in it, driven by whatever the
  * other player (Namida etc.) is playing. Tap plays/pauses, double-tap changes the label style,
- * swipe left/right on the cassette skips tracks. The green screw (top left) opens the library, the red one the track list.
+ * a swipe on the cassette skips tracks (right for the next, left for the one before). The green screw (top left) opens the library, the red one the track list.
  * The amber one on the deck itself ejects.
  */
 @Composable
@@ -569,12 +569,12 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
                 if (keysOpen) { if (dx > 0) keysOpen = false; return }
                 when {
                     start.x > wPx - frame && dx < 0 -> keysOpen = true
-                    tape && adx > 90 * u -> skip(if (dx < 0) 1 else -1)
+                    tape && adx > 90 * u -> skip(if (dx > 0) 1 else -1)
                 }
                 return
             }
             when {
-                adx > 90 * u && adx > ady * 1.4f && start.x > 28 * u && start.x < wPx - 28 * u && tape -> skip(if (dx < 0) 1 else -1)
+                adx > 90 * u && adx > ady * 1.4f && start.x > 28 * u && start.x < wPx - 28 * u && tape -> skip(if (dx > 0) 1 else -1)
                 dy > 90 * u && ady > adx && start.y > 40 * u -> keysOpen = true
                 dy < -90 * u && ady > adx && keysOpen -> keysOpen = false
             }
