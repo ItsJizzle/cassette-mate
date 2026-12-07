@@ -15,9 +15,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.withFrameNanos
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.currentCoroutineContext
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.ui.MotionDurationScale
 import app.cassettemate.cassette.EjectFlight
 import android.graphics.Bitmap
 import androidx.compose.animation.AnimatedVisibility
@@ -121,15 +119,6 @@ private const val BARE_MS = 800L
 private const val DROP_MS = 450
 /** How far above or below the eject button a tap on the left plate still counts, mm. */
 private const val EJECT_HIT = 8f
-
-/**
- * Runs [block]'s animations at the length they were written to be. Android's animation speed setting shortens them
- * (the R4 has it at 0.5×), and an ejected tape is meant to be seen. Animations turned right off stay off.
- */
-private suspend fun atFullSpeed(block: suspend () -> Unit) {
-    val set = currentCoroutineContext()[MotionDurationScale]?.scaleFactor ?: 1f
-    withContext(object : MotionDurationScale { override val scaleFactor = if (set == 0f) 0f else 1f }) { block() }
-}
 
 /** Which label style each album uses, remembered between runs. */
 internal class LabelMemory(ctx: Context) {

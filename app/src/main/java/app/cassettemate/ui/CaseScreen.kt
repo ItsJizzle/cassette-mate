@@ -256,40 +256,46 @@ private fun CaseStage(
     fun load(ti: Int) {
         if (loading != null) return
         onPrepare(ti)
+        // at full length, whatever Android's animation speed says: loading a tape is meant to be watched (a tap skips it)
         loading = scope.launch {
-            launch { animate(uiAlpha, 0f, animationSpec = tween(250)) { v, _ -> uiAlpha = v } }
-            // another track: its name goes on the label while the case turns
-            val relabel = if (ti == 0) null else launch(Dispatchers.Default) {
-                val old = cr.tape
-                cr.retape(CassetteRenderer(CassetteLook.from(d.art, ownLabelText(album, ti).lettered(d.lettering), d.layout), deckS, portrait), deckS)
-                old?.release()
+            atFullSpeed {
+                launch { animate(uiAlpha, 0f, animationSpec = tween(250)) { v, _ -> uiAlpha = v } }
+                // another track: its name goes on the label while the case turns
+                val relabel = if (ti == 0) null else launch(Dispatchers.Default) {
+                    val old = cr.tape
+                    cr.retape(CassetteRenderer(CassetteLook.from(d.art, ownLabelText(album, ti).lettered(d.lettering), d.layout), deckS, portrait), deckS)
+                    old?.release()
+                }
+                // 1. the case turns hinge-away and tips back, as if held in your hand
+                val face = (caseRot / 360f).roundToInt() * 360f
+                caseRot = face; flipped = false
+                val hold = Pose(
+                    tx = g.ox + g.dw / 2 - g.cx, ty = g.oy + g.dh * (if (portrait) .7f else .76f) - g.cy,
+                    rx = CASE_TILT, rz = 90f, ry = face, rx2 = 0f, scale = if (portrait) .62f else .7f,
+                )
+                poseJob?.cancel()
+                val p0 = pose
+                animate(0f, 1f, animationSpec = tween(CASE_FACE_MS, easing = CubicBezierEasing(.3f, .6f, .3f, 1f))) { v, _ -> pose = p0.lerp(hold, v) }
+                relabel?.join()
+                // 2. the lid swings open on its hinge, the tape in its pocket rising with it
+                animate(0f, LID_ANGLE, animationSpec = tween(LID_OPEN_MS, easing = CubicBezierEasing(.3f, .7f, .3f, 1f))) { v, _ -> lid = v }
+                // 3. the tape slides up out of the pocket, away from the hinge
+                animate(0f, cr.ts * .55f, animationSpec = tween(TAPE_SLIDE_MS, easing = CubicBezierEasing(.45f, .05f, .3f, 1f))) { v, _ -> slide = v }
+                // 4. it straightens up and drops into the deck while the case fades away
+                val long = Tape.W * deckS
+                val m0 = cr.tapeM(state()) * M4.scale(cr.tl / long)
+                val s0 = m0.dir(1f, 0f, 0f).len()
+                fly0 = Triple(Quat.of(m0, s0), m0.apply(0f, 0f), s0)
+                landTurn = (act?.deckTurn() ?: (if (portrait) 90 else 0)).toFloat()
+                tapeInLid = false; fly = 0f
+                onFly()
+                // the deck coming back under the case holds the R4 up for a moment (0.2 s): let that pass with the tape
+                // still in its case, so it isn't half way across by the time it's next drawn
+                repeat(3) { withFrameNanos { } }
+                launch { animate(1f, 0f, animationSpec = tween(450, easing = LinearEasing)) { v, _ -> bgAlpha = v } }
+                animate(0f, 1f, animationSpec = tween(TAPE_TO_DECK_MS, easing = CubicBezierEasing(.4f, 0f, .2f, 1f))) { v, _ -> fly = v }
+                done()
             }
-            // 1. the case turns hinge-away and tips back, as if held in your hand
-            val face = (caseRot / 360f).roundToInt() * 360f
-            caseRot = face; flipped = false
-            val hold = Pose(
-                tx = g.ox + g.dw / 2 - g.cx, ty = g.oy + g.dh * (if (portrait) .7f else .76f) - g.cy,
-                rx = CASE_TILT, rz = 90f, ry = face, rx2 = 0f, scale = if (portrait) .62f else .7f,
-            )
-            poseJob?.cancel()
-            val p0 = pose
-            animate(0f, 1f, animationSpec = tween(CASE_FACE_MS, easing = CubicBezierEasing(.3f, .6f, .3f, 1f))) { v, _ -> pose = p0.lerp(hold, v) }
-            relabel?.join()
-            // 2. the lid swings open on its hinge, the tape in its pocket rising with it
-            animate(0f, LID_ANGLE, animationSpec = tween(LID_OPEN_MS, easing = CubicBezierEasing(.3f, .7f, .3f, 1f))) { v, _ -> lid = v }
-            // 3. the tape slides up out of the pocket, away from the hinge
-            animate(0f, cr.ts * .55f, animationSpec = tween(TAPE_SLIDE_MS, easing = CubicBezierEasing(.45f, .05f, .3f, 1f))) { v, _ -> slide = v }
-            // 4. it straightens up and drops into the deck while the case fades away
-            val long = Tape.W * deckS
-            val m0 = cr.tapeM(state()) * M4.scale(cr.tl / long)
-            val s0 = m0.dir(1f, 0f, 0f).len()
-            fly0 = Triple(Quat.of(m0, s0), m0.apply(0f, 0f), s0)
-            landTurn = (act?.deckTurn() ?: (if (portrait) 90 else 0)).toFloat()
-            tapeInLid = false; fly = 0f
-            onFly()
-            launch { animate(1f, 0f, animationSpec = tween(450, easing = LinearEasing)) { v, _ -> bgAlpha = v } }
-            animate(0f, 1f, animationSpec = tween(TAPE_TO_DECK_MS, easing = CubicBezierEasing(.4f, 0f, .2f, 1f))) { v, _ -> fly = v }
-            done()
         }
     }
 
