@@ -10,6 +10,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import app.cassettemate.media.SessionWatcher
 import app.cassettemate.ui.AppRoot
 import app.cassettemate.ui.HomeHandle
+import app.cassettemate.ui.VolumeBar
 
 class MainActivity : ComponentActivity() {
     companion object {
@@ -70,12 +71,15 @@ class MainActivity : ComponentActivity() {
             androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
                 AppRoot(watcher)
                 HomeHandle()   // a home bar on the player's real bottom edge when held upright
+                VolumeBar()    // and the volume bar there too (Android's would lie along a side)
             }
         }
     }
 
     // the player's own media buttons: shown on the deck's key bar, then passed on untouched to whichever player is playing
+    // (the volume buttons are ours while it's held upright, see Volume)
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (app.cassettemate.ui.Volume.key(this, event)) return true
         app.cassettemate.ui.MediaKeys.see(event)
         return super.dispatchKeyEvent(event)
     }

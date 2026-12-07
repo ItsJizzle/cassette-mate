@@ -80,6 +80,7 @@ import app.cassettemate.library.Album
 import app.cassettemate.library.AlbumArt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
@@ -133,6 +134,11 @@ fun CaseScreen(
             CaseData(art, look, Spines.load(album).colours, layout, scan ?: made?.bitmap, lt, made)
         }
     }
+    // The track marked as playing on the back insert, held still once a tape is being loaded: loading makes this
+    // album the playing one, and rebuilding the case for that mid-animation stalled it and swung it back to rest.
+    var loadingTape by remember(album.key) { mutableStateOf(false) }
+    var marked by remember(album.key) { mutableStateOf(nowIndex) }
+    if (!loadingTape) marked = nowIndex
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val density = LocalDensity.current
         val wPx = with(density) { maxWidth.toPx() }
@@ -142,9 +148,9 @@ fun CaseScreen(
         // so its first frames have nothing to do but move it. A new one (another front, the screen turning) is built
         // the same way while the old one stays up.
         var built by remember { mutableStateOf<CaseBuilt?>(null) }
-        LaunchedEffect(d, wPx, hPx, nowIndex) {
+        LaunchedEffect(d, wPx, hPx, marked) {
             if (d == null) return@LaunchedEffect
-            val b = withContext(Dispatchers.Default) { buildCase(album, d, wPx, hPx, nowIndex) }
+            val b = withContext(Dispatchers.Default) { buildCase(album, d, wPx, hPx, marked) }
             val old = built
             built = b
             withFrameNanos { }
@@ -156,28 +162,37 @@ fun CaseScreen(
         val b = built
         // while the cover loads the rack stays in view (it's only a moment), but taps wait for the case
         if (d == null || b == null) { Box(Modifier.fillMaxSize().pointerInput(Unit) { awaitEachGesture { awaitFirstDown().consume() } }); return@BoxWithConstraints }
-        CaseStage(album, d, b, wPx, hPx, from, nowIndex, onPrepare, onFly, onDone, onLibrary) { Fronts.next(ctx, album); frontTick++ }
+        CaseStage(album, d, b, wPx, hPx, from, nowIndex, { loadingTape = true; onPrepare(it) }, onFly, onDone, onLibrary) {
+            Fronts.next(ctx, album); frontTick++
+        }
     }
 }
 
 /** A case ready to show: its renderer with every face painted, where it sits, and the room's blurred light. */
 private class CaseBuilt(val cr: CaseRenderer, val g: CaseGeom, val deckS: Float, val bgBlur: Bitmap?) {
-    fun release() { cr.tape.release(); cr.release(); bgBlur?.recycle() }
+    fun release() { cr.tape?.release(); cr.release(); bgBlur?.recycle() }
 }
 
 /** Builds the case for a [wPx] × [hPx] screen and paints everything it will draw. Off the main thread. */
-private fun buildCase(album: Album, d: CaseData, wPx: Float, hPx: Float, nowIndex: Int): CaseBuilt {
+private suspend fun buildCase(album: Album, d: CaseData, wPx: Float, hPx: Float, nowIndex: Int): CaseBuilt = coroutineScope {
     val g = CaseGeom.of(wPx, hPx)
     // the deck's own tape size, so the flying tape lands exactly where the player draws it
     val deckS = Tape.fitScale(maxOf(wPx, hPx), minOf(wPx, hPx))
     val cr = traced("CM case renderer") {
         CaseRenderer(album, d.art, d.look.pal, Triple(d.spine.bg, d.spine.acc, d.spine.fg), g, nowIndex,
-            CassetteRenderer(d.look, deckS, g.portrait), d.scan, d.lettering)
+            null, d.scan, d.lettering)
     }
-    cr.warm(); cr.flyingTape(deckS); cr.prepare()
+    // the cassette takes as long to make as all the case's faces together, so the two are done side by side
+    val tape = launch {
+        cr.tape = traced("CM case cassette") { CassetteRenderer(d.look, deckS, g.portrait) }
+        cr.warmTape(deckS)
+    }
+    cr.warm()
+    tape.join()
+    cr.prepare()
     // the room behind it, lit by the cover: blurred smooth (a 16-pixel thumbnail stretched over the screen was blocky)
     val blur = d.art?.let { traced("CM case room") { Blur.soft(it, 64, 3) } }?.also { it.prepareToDraw() }
-    return CaseBuilt(cr, g, deckS, blur)
+    CaseBuilt(cr, g, deckS, blur)
 }
 
 @Composable
@@ -243,10 +258,11 @@ private fun CaseStage(
         onPrepare(ti)
         loading = scope.launch {
             launch { animate(uiAlpha, 0f, animationSpec = tween(250)) { v, _ -> uiAlpha = v } }
-            if (ti != 0) {
+            // another track: its name goes on the label while the case turns
+            val relabel = if (ti == 0) null else launch(Dispatchers.Default) {
                 val old = cr.tape
-                cr.tape = CassetteRenderer(CassetteLook.from(d.art, ownLabelText(album, ti).lettered(d.lettering), d.layout), deckS, portrait)
-                old.release()
+                cr.retape(CassetteRenderer(CassetteLook.from(d.art, ownLabelText(album, ti).lettered(d.lettering), d.layout), deckS, portrait), deckS)
+                old?.release()
             }
             // 1. the case turns hinge-away and tips back, as if held in your hand
             val face = (caseRot / 360f).roundToInt() * 360f
@@ -258,6 +274,7 @@ private fun CaseStage(
             poseJob?.cancel()
             val p0 = pose
             animate(0f, 1f, animationSpec = tween(CASE_FACE_MS, easing = CubicBezierEasing(.3f, .6f, .3f, 1f))) { v, _ -> pose = p0.lerp(hold, v) }
+            relabel?.join()
             // 2. the lid swings open on its hinge, the tape in its pocket rising with it
             animate(0f, LID_ANGLE, animationSpec = tween(LID_OPEN_MS, easing = CubicBezierEasing(.3f, .7f, .3f, 1f))) { v, _ -> lid = v }
             // 3. the tape slides up out of the pocket, away from the hinge

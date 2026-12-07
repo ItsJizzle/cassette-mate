@@ -78,7 +78,7 @@ class CaseShots {
                 val long = Tape.W * deckS; val short = Tape.H * deckS
                 cr.cam.quad(M4.of(q, t, sc), long, short)?.let { quad ->
                     val m = Matrix(); m.setPolyToPoly(floatArrayOf(0f, 0f, long, 0f, long, short, 0f, short), 0, quad, 0, 4)
-                    c.save(); c.concat(m); c.scale(deckS, deckS); cr.tape.draw(c, 0L, 1L, 0L, p = 0f); c.restore()
+                    c.save(); c.concat(m); c.scale(deckS, deckS); cr.tape!!.draw(c, 0L, 1L, 0L, p = 0f); c.restore()
                 }
             }
             frames += label to b

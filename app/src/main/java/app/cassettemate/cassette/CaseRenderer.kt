@@ -70,7 +70,7 @@ class CaseRenderer(
     private val spine: Triple<Int, Int, Int>,     // spine background, accent, text (the rack's colours)
     val g: CaseGeom,
     private val now: Int,                          // the track playing from this album, or -1
-    tape: CassetteRenderer,
+    tape0: CassetteRenderer?,                        // may follow (see [tape]), so it can be built alongside the faces
     scan0: Bitmap? = null,                            // a real cassette front (J-card) scan, shown instead of the made-up insert
     private val lettering: ArtistLettering? = null,   // the band's logo or genre lettering
 ) {
@@ -78,9 +78,8 @@ class CaseRenderer(
     private val art: Bitmap? = art0?.let { soft(it) }
     private val scan: Bitmap? = scan0?.let { soft(it) }
 
-    /** The tape in the lid; changing it repaints the tape's picture. */
-    var tape: CassetteRenderer = tape
-        set(v) { field = v; synchronized(sprites) { sprites.remove("tape")?.recycle(); flying?.recycle(); flying = null } }
+    /** The tape in the lid. Set it before [warmTape]; to change it later use [retape]. */
+    var tape: CassetteRenderer? = tape0
     private val u = g.u
     val cam = Camera(2400 * u, g.ox + g.dw / 2, g.oy + g.dh / 2)
     val tl = g.bh - 44 * u
@@ -159,16 +158,22 @@ class CaseRenderer(
 
     @Volatile private var released = false
 
-    private fun sprite(key: String, w: Float, h: Float, draw: (Canvas, Float, Float) -> Unit): Bitmap {
-        synchronized(sprites) { sprites[key]?.let { return it } }
-        // painted outside the lock, so a frame never waits while another thread paints a different face
-        // (if two threads paint the same one, the second keeps the first's)
+    private fun picture(key: String, w: Float, h: Float, draw: (Canvas, Float, Float) -> Unit): Bitmap {
         val bw = (w * SPRITE_K).toInt() + 2 * PAD; val bh = (h * SPRITE_K).toInt() + 2 * PAD
         val bmp = Bitmap.createBitmap(bw.coerceAtLeast(1), bh.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         // a transparent pixel border, so the picture's edges come out smooth when it's turned
         c.translate(PAD.toFloat(), PAD.toFloat()); c.scale(SPRITE_K, SPRITE_K)
-        app.cassettemate.ui.traced("CM paint $key") { synchronized(paintLock) { draw(c, w, h) } }
+        // the tape draws with its own renderer's pens, so it needn't wait its turn for ours
+        app.cassettemate.ui.traced("CM paint $key") { if (key == "tape") draw(c, w, h) else synchronized(paintLock) { draw(c, w, h) } }
+        return bmp
+    }
+
+    private fun sprite(key: String, w: Float, h: Float, draw: (Canvas, Float, Float) -> Unit): Bitmap {
+        synchronized(sprites) { sprites[key]?.let { return it } }
+        // painted outside the lock, so a frame never waits while another thread paints a different face
+        // (if two threads paint the same one, the second keeps the first's)
+        val bmp = picture(key, w, h, draw)
         synchronized(sprites) {
             sprites[key]?.let { bmp.recycle(); return it }
             sprites[key] = bmp
@@ -181,7 +186,27 @@ class CaseRenderer(
         synchronized(sprites) { sprites.values.forEach { it.prepareToDraw() }; shadow?.prepareToDraw(); flying?.prepareToDraw() }
     }
 
-    /** Paint the faces ahead of time (off the main thread), so the first frames don't have to. */
+    /** The tape's two pictures (in the lid and in flight). Off the main thread, once [tape] is set. */
+    fun warmTape(deckScale: Float) {
+        val t = tape
+        if (released || t == null) return
+        sprite("tape", tl, ts) { cv, w, h -> drawTape(cv, w, h, t) }
+        flyingTape(deckScale)
+    }
+
+    /**
+     * Swaps in a tape with another track on its label. Both its pictures are painted first and then handed over, so
+     * no frame has to wait for them. Off the main thread. The old tape is the caller's to release afterwards.
+     */
+    fun retape(t: CassetteRenderer, deckScale: Float) {
+        val face = picture("tape", tl, ts) { cv, w, h -> drawTape(cv, w, h, t) }
+        val air = flight(t, deckScale)
+        face.prepareToDraw(); air.prepareToDraw()
+        // the old pictures may be on their way to the screen: left for the collector rather than recycled
+        synchronized(sprites) { tape = t; sprites["tape"] = face; flying = air }
+    }
+
+    /** Paint the case's faces ahead of time (off the main thread), so the first frames don't have to. */
     fun warm() {
         if (released) return
         sprite("front", g.bw, g.bh) { cv, w, h -> front(cv, w, h) }
@@ -191,8 +216,6 @@ class CaseRenderer(
         backSprite(0f)
         sprite("lid", g.bw, g.bh) { cv, w, h -> lidInner(cv, w, h) }
         sprite("tray", g.bw, g.bh) { cv, w, h -> tray(cv, w, h) }
-        if (released) return
-        sprite("tape", tl, ts) { cv, w, h -> drawTape(cv, w, h) }
     }
 
     private fun backSprite(scroll: Float): Bitmap {
@@ -217,14 +240,18 @@ class CaseRenderer(
     /** The tape as one picture at [scale] pixels per mm, for its flight into the deck. */
     fun flyingTape(scale: Float): Bitmap = synchronized(sprites) {
         flying?.takeIf { it.width == (Tape.W * scale).toInt() + 2 * PAD } ?: run {
-            if (released) return Bitmap.createBitmap(1, 1, Bitmap.Config.ALPHA_8)   // put away meanwhile: nothing to paint with
+            val t = tape
+            if (released || t == null) return Bitmap.createBitmap(1, 1, Bitmap.Config.ALPHA_8)   // nothing to paint with
             flying?.recycle()
-            val bmp = Bitmap.createBitmap((Tape.W * scale).toInt() + 2 * PAD, (Tape.H * scale).toInt() + 2 * PAD, Bitmap.Config.ARGB_8888)
-            val c = Canvas(bmp); c.translate(PAD.toFloat(), PAD.toFloat()); c.scale(scale, scale)
-            app.cassettemate.ui.traced("CM paint flying tape") { tape.draw(c, 0L, 1L, 0L, p = 0f) }
-            flying = bmp
-            bmp
+            flight(t, scale).also { flying = it }
         }
+    }
+
+    private fun flight(t: CassetteRenderer, scale: Float): Bitmap {
+        val bmp = Bitmap.createBitmap((Tape.W * scale).toInt() + 2 * PAD, (Tape.H * scale).toInt() + 2 * PAD, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp); c.translate(PAD.toFloat(), PAD.toFloat()); c.scale(scale, scale)
+        app.cassettemate.ui.traced("CM paint flying tape") { t.draw(c, 0L, 1L, 0L, p = 0f) }
+        return bmp
     }
 
     /** Draws [bmp] (a sprite of a [w] × [h] face, at [k] pixels per unit with a [pad] border) onto the screen corners [q]. */
@@ -248,7 +275,7 @@ class CaseRenderer(
             Face("side", b * M4.rotY(-90f) * M4.translate(0f, 0f, g.bw / 2), g.bt, g.bh) { cv, w, h -> side(cv, w, h) },
             Face("rside", b * M4.rotY(90f) * M4.translate(0f, 0f, g.bw / 2), g.bt, g.bh) { cv, w, h -> rside(cv, w, h) },
             Face("tray", b * M4.translate(0f, 0f, -g.bt / 2 + 4 * u), g.bw, g.bh) { cv, w, h -> tray(cv, w, h) },
-        ) + (if (s.tapeInLid) listOf(Face("tape", tapeM(s), tl, ts) { cv, w, h -> drawTape(cv, w, h) }) else emptyList())
+        ) + (if (s.tapeInLid) listOf(Face("tape", tapeM(s), tl, ts) { cv, w, h -> tape?.let { drawTape(cv, w, h, it) } }) else emptyList())
 
         // the case's soft shadow on whatever's behind it
         val big = cam.quad(frontM(s), g.bw, g.bh)?.takeIf { facesYou(it) } ?: cam.quad(backM(s), g.bw, g.bh)
@@ -522,10 +549,10 @@ class CaseRenderer(
     }
 
     /** The tape itself, drawn by the player's own cassette renderer, squeezed into this face. */
-    private fun drawTape(c: Canvas, w: Float, h: Float) {
+    private fun drawTape(c: Canvas, w: Float, h: Float, t: CassetteRenderer) {
         c.save()
         c.scale(w / Tape.W, h / Tape.H)
-        tape.draw(c, 0L, 1L, 0L, p = 0f)
+        t.draw(c, 0L, 1L, 0L, p = 0f)
         c.restore()
     }
 

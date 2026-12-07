@@ -1,0 +1,5 @@
+# Baseline profile: compile the app's own code ahead of time, so the first time something runs (the first case, the
+# first tape loaded) it isn't being interpreted mid-animation. Android applies it when the player is next idle on
+# charge. Libraries bring their own.
+HSPLapp/cassettemate/**->**(**)**
+Lapp/cassettemate/**;
