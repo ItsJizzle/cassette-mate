@@ -57,6 +57,10 @@ class DeckRenderer(private val vw: Float, private val vh: Float, private val pxP
 
     fun release() = pictures.forEach { it.recycle() }
 
+    private val shadeTop = fill(lin(0f, 0f, 0f, SHADE_TOP, 0f to black(.5f), 1f to black(0f)))
+    private val shadeLeft = fill(lin(0f, 0f, SHADE_LEFT, 0f, 0f to black(.4f), 1f to black(0f)))
+    private val shadeRight = fill(lin(W - SHADE_LEFT / 2, 0f, W, 0f, 0f to black(0f), 1f to black(.25f)))
+
     // ---------------------------------------------------------------- metal
     private fun chrome(l: Float, r: Float) =
         lin(l, 0f, r, 0f, 0f to hex("#55534f"), .3f to hex("#efece5"), .55f to hex("#97938c"), .75f to hex("#d8d4cc"), 1f to hex("#46443f"))
@@ -101,9 +105,12 @@ class DeckRenderer(private val vw: Float, private val vh: Float, private val pxP
 
     private fun Canvas.pocket() {
         val lip = rr(-1.5f, -1.5f, W + 3f, H + 3f, 3.8f)
-        at(0f, .3f) { drawPath(lip, stroke(white(.55f), .3f)) }
-        drawPath(lip, fill(linBox(-1.5f, -1.5f, W + 3f, H + 3f, .2f, 0f, .6f, 1f, 0f to hex("#1d1c1a"), 1f to hex("#85817a"))))
-        drawPath(floor, fill(linBox(0f, 0f, W, H, 0f, 0f, .3f, 1f, 0f to hex("#8f8d88"), 1f to hex("#5c5b57"))))
+        // the plate rolls down into the pocket, shaded all round just outside the cut, which is what sets it deep
+        drawPath(lip, stroke(black(.42f), 3.4f).blur(1.2f))
+        at(0f, .35f) { drawPath(lip, stroke(white(.7f), .32f)) }
+        // the wall of the cut: all but black under the top edge, catching a little light at the bottom
+        drawPath(lip, fill(linBox(-1.5f, -1.5f, W + 3f, H + 3f, .2f, 0f, .5f, 1f, 0f to hex("#060605"), .55f to hex("#1c1b19"), 1f to hex("#57544e"))))
+        drawPath(floor, fill(linBox(0f, 0f, W, H, 0f, 0f, .3f, 1f, 0f to hex("#6f6d68"), 1f to hex("#4a4945"))))
         val s = save()
         clipPath(floor)
         dimpledPlate()
@@ -114,7 +121,9 @@ class DeckRenderer(private val vw: Float, private val vh: Float, private val pxP
         hollow(rr(41.6f, 21.6f, 17.2f, 11.2f, 1.3f), depth = .3f)
         lampWindow(lit = false)
         cavity()
-        drawPath(floor, stroke(black(.6f), 1.8f).blur(.9f))
+        // the walls' shade on the floor: all round, and deeper under the top and left, away from the light
+        drawPath(floor, stroke(black(.85f), 4.4f).blur(1.7f))
+        at(1f, 1.5f) { drawPath(floor, stroke(black(.6f), 2.6f).blur(1.2f)) }
         restoreToCount(s)
     }
 
@@ -318,6 +327,10 @@ class DeckRenderer(private val vw: Float, private val vh: Float, private val pxP
 
     /** Over the cassette: the spindle tips turning in its hubs (angles as [Tape.reelAngles]), and the lamp's bloom. */
     fun drawOver(c: Canvas, lamp: Float, angleL: Float, angleR: Float) {
+        // the cassette is down in the pocket, so the walls the light comes over shade its edges
+        c.drawRect(0f, 0f, W, SHADE_TOP, shadeTop)
+        c.drawRect(0f, 0f, SHADE_LEFT, H, shadeLeft)
+        c.drawRect(W - SHADE_LEFT / 2, 0f, W, H, shadeRight)
         tip(c, HUB_L, angleL); tip(c, HUB_R, angleR)
         if (lamp > 0f) { bloomPaint.alpha = level(lamp); bloom.on(c, bloomPaint) }
     }
@@ -330,6 +343,9 @@ class DeckRenderer(private val vw: Float, private val vh: Float, private val pxP
     private companion object {
         val LAMP_BARS = floatArrayOf(44.4f, 55.2f)
         const val EJECT_Y = 30.6f
+        /** How far in from the cassette's edges the pocket's shade falls, mm. */
+        const val SHADE_TOP = 2.6f
+        const val SHADE_LEFT = 2.4f
         /** How far out from the cassette's pocket the side plates' screws, lettering and button sit, of the plate's width. */
         const val FURNITURE_IN = .31f
     }
