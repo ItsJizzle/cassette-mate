@@ -69,6 +69,8 @@ class CassetteRenderer(private val look: CassetteLook, private val pxPerMm: Floa
         addPath(stadium(HUB_L, HUB_R, HUB_Y, 8f)); fillType = Path.FillType.EVEN_ODD
     }
     val marquees = mutableListOf<Marquee>()
+    /** The shell's thickness, for when the tape is seen at an angle (the case and the flight into the deck). */
+    internal val edges by lazy { TapeEdges(look.shell) }
     // (declared before the layers below, which use it while they're built)
     private val cut = Paint(Paint.ANTI_ALIAS_FLAG).apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR) }
     private val back: Bitmap = layer { drawBack() }

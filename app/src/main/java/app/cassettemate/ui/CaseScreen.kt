@@ -367,9 +367,7 @@ private fun CaseStage(
                         val k = (fly - .8f) / .2f
                         Triple(q1, mid + (V3(cx, cy, 0f) - mid) * k, 1.02f + (1f - 1.02f) * k)
                     }
-                    val long = Tape.W * deckS; val short = Tape.H * deckS
-                    val quad = cr.cam.quad(M4.of(q, t, s), long, short)
-                    if (quad != null) cr.drawFlyingTape(n, quad, deckS, long, short)
+                    cr.drawFlyingTape(n, M4.of(q, t, s), deckS, fly)
                 }
             }
         }

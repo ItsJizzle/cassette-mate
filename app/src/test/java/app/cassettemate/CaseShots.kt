@@ -4,7 +4,6 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Matrix
 import android.graphics.Paint
 import androidx.compose.animation.core.CubicBezierEasing
 import app.cassettemate.cassette.CaseGeom
@@ -75,11 +74,7 @@ class CaseShots {
                 val mid = V3(cx, cy - 22 * u, 30 * u)
                 val (q, t, sc) = if (f < .8f) { val k = f / .8f; Triple(Quat.slerp(f0.first, q1, k), f0.second + (mid - f0.second) * k, f0.third + (1.02f - f0.third) * k) }
                 else { val k = (f - .8f) / .2f; Triple(q1, mid + (V3(cx, cy, 0f) - mid) * k, 1.02f + (1f - 1.02f) * k) }
-                val long = Tape.W * deckS; val short = Tape.H * deckS
-                cr.cam.quad(M4.of(q, t, sc), long, short)?.let { quad ->
-                    val m = Matrix(); m.setPolyToPoly(floatArrayOf(0f, 0f, long, 0f, long, short, 0f, short), 0, quad, 0, 4)
-                    c.save(); c.concat(m); c.scale(deckS, deckS); cr.tape!!.draw(c, 0L, 1L, 0L, p = 0f); c.restore()
-                }
+                cr.drawFlyingTape(c, M4.of(q, t, sc), deckS, f)
             }
             frames += label to b
         }
@@ -102,7 +97,7 @@ class CaseShots {
         val m0 = cr.tapeM(st) * M4.scale(cr.tl / (Tape.W * deckS))
         val s0 = m0.dir(1f, 0f, 0f).len()
         val f0 = Triple(Quat.of(m0, s0), m0.apply(0f, 0f), s0)
-        for (f in listOf(0f, .3f, .6f, .9f, 1f)) frame("fly $f", st.copy(tapeInLid = false), f to f0, bg = (1f - f * 1.6f).coerceAtLeast(0f))
+        for (f in listOf(0f, .15f, .3f, .45f, .6f, .9f, 1f)) frame("fly $f", st.copy(tapeInLid = false), f to f0, bg = (1f - f * 1.6f).coerceAtLeast(0f))
         sheet(name, frames, w, h)
     }
 

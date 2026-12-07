@@ -61,7 +61,8 @@ const val POCKET_Z = .42f
 /**
  * Draws the clear cassette case in perspective: the front insert, the printed back insert with the track list, the
  * spine, the clear edge, and when the lid swings open, its inside, the tray with its spindles and the tape in the
- * lid's pocket. Every face is a flat picture projected onto the screen, painted back to front.
+ * lid's clear pocket. Every face is a flat picture projected onto the screen, painted back to front; the tape also
+ * gets its edges (see [TapeEdges]), so it has some thickness.
  */
 class CaseRenderer(
     private val album: Album,
@@ -84,6 +85,12 @@ class CaseRenderer(
     val cam = Camera(2400 * u, g.ox + g.dw / 2, g.oy + g.dh / 2)
     val tl = g.bh - 44 * u
     val ts = tl * Tape.H / Tape.W
+    /** How thick the tape is, as it lies in the lid. */
+    private val tapeThick = TapeEdges.THICK * tl / Tape.W
+    // the pocket: from the hinge to a third of the way up the tape, with a tab above and below running a little further
+    private val pocketWall = g.bw / 2 - ts / 2 + ts * .36f
+    private val pocketW = pocketWall - 4 * u + ts * .2f
+    private val pocketH = tl + 24 * u
     val rows: RowStyle = if (g.flip) (if (g.portrait) RowStyle(104 * u, 36 * u, 46 * u) else RowStyle(84 * u, 27 * u, 34 * u)) else RowStyle(92 * u, 32 * u, 42 * u)
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -140,7 +147,10 @@ class CaseRenderer(
     fun frontM(s: CaseState) = box(s) * lid(s)
     fun backM(s: CaseState) = box(s) * M4.rotY(180f) * M4.translate(0f, 0f, g.bt / 2)
     /** The tape in the lid's pocket: a [tl] × [ts] face (the tape lying on its side, its front towards the lid's inside). */
-    fun tapeM(s: CaseState) = frontM(s) * M4.translate(s.slide, 0f, -g.bt * POCKET_Z) * M4.rotZ(90f) * M4.rotY(180f)
+    fun tapeM(s: CaseState) = frontM(s) * M4.translate(s.slide, 0f, -g.bt * POCKET_Z - tapeThick / 2) * M4.rotZ(90f) * M4.rotY(180f)
+    /** The pocket, just in front of the tape. */
+    private fun pocketM(s: CaseState) =
+        frontM(s) * M4.translate(-g.bw / 2 + pocketW / 2, 0f, -g.bt * POCKET_Z - tapeThick / 2 - 4 * u) * M4.rotY(180f)
 
     private class Face(val key: String, val m: M4, val w: Float, val h: Float, val draw: (Canvas, Float, Float) -> Unit)
 
@@ -216,6 +226,7 @@ class CaseRenderer(
         backSprite(0f)
         sprite("lid", g.bw, g.bh) { cv, w, h -> lidInner(cv, w, h) }
         sprite("tray", g.bw, g.bh) { cv, w, h -> tray(cv, w, h) }
+        sprite("pocket", pocketW, pocketH) { cv, w, h -> pocket(cv, w, h) }
     }
 
     private fun backSprite(scroll: Float): Bitmap {
@@ -262,9 +273,24 @@ class CaseRenderer(
         c.drawBitmap(bmp, mx, spritePaint)
     }
 
-    /** The flying tape: its picture placed on the screen corners [q] of a [long] × [short] face. */
-    fun drawFlyingTape(c: Canvas, q: FloatArray, scale: Float, long: Float, short: Float) =
-        place(c, flyingTape(scale), q, long, short, 1f, PAD.toFloat(), 255)
+    /**
+     * The tape in the air, [way] (0..1) of its way into the deck, put in the world by [m]: its soft shadow, its edges,
+     * then its face, whose picture is [scale] pixels per mm. The shadow is gone by the time it lands.
+     */
+    fun drawFlyingTape(c: Canvas, m: M4, scale: Float, way: Float) {
+        val long = Tape.W * scale; val short = Tape.H * scale
+        val q = cam.quad(m, long, short) ?: return
+        val face = flyingTape(scale)
+        val shade = minOf(way / .15f, (1f - way) / .25f, 1f)
+        if (shade > 0f) {
+            // the case's shadow, turned a quarter so its long side runs along the tape's
+            val d = 22 * u
+            val sq = floatArrayOf(q[6], q[7] + d, q[0], q[1] + d, q[2], q[3] + d, q[4], q[5] + d)
+            place(c, shadowSprite(), sq, g.bw, g.bh, .5f, 80 * u * .5f, (140 * shade).toInt())
+        }
+        tape?.edges?.draw(c, cam, m, scale)
+        place(c, face, q, long, short, 1f, PAD.toFloat(), 255)
+    }
 
     fun draw(c: Canvas, s: CaseState, alpha: Float = 1f) {
         val b = box(s)
@@ -275,7 +301,9 @@ class CaseRenderer(
             Face("side", b * M4.rotY(-90f) * M4.translate(0f, 0f, g.bw / 2), g.bt, g.bh) { cv, w, h -> side(cv, w, h) },
             Face("rside", b * M4.rotY(90f) * M4.translate(0f, 0f, g.bw / 2), g.bt, g.bh) { cv, w, h -> rside(cv, w, h) },
             Face("tray", b * M4.translate(0f, 0f, -g.bt / 2 + 4 * u), g.bw, g.bh) { cv, w, h -> tray(cv, w, h) },
-        ) + (if (s.tapeInLid) listOf(Face("tape", tapeM(s), tl, ts) { cv, w, h -> tape?.let { drawTape(cv, w, h, it) } }) else emptyList())
+            // the pocket and the tape in it, sorted among the faces as one thing, from where the tape's middle is
+            Face("pocket", frontM(s) * M4.translate(s.slide, 0f, -g.bt * POCKET_Z) * M4.rotY(180f), pocketW, pocketH) { cv, w, h -> pocket(cv, w, h) },
+        )
 
         // the case's soft shadow on whatever's behind it
         val big = cam.quad(frontM(s), g.bw, g.bh)?.takeIf { facesYou(it) } ?: cam.quad(backM(s), g.bw, g.bh)
@@ -288,10 +316,25 @@ class CaseRenderer(
             .sortedBy { (f, _) -> f.m.apply(0f, 0f).z }
         val layer = if (alpha < 1f) c.saveLayerAlpha(null, (255 * alpha).toInt()) else -1
         for ((f, q) in visible) {
+            if (f.key == "pocket") { drawPocketed(c, s); continue }
             val bmp = if (f.key == "back") backSprite(s.listScroll) else sprite(f.key, f.w, f.h, f.draw)
             place(c, bmp, q, f.w, f.h, SPRITE_K, PAD.toFloat(), 255)
         }
         if (layer >= 0) c.restoreToCount(layer)
+    }
+
+    /** The tape (if it's still in the lid) with its edges, and the pocket over the end of it. */
+    private fun drawPocketed(c: Canvas, s: CaseState) {
+        if (s.tapeInLid) {
+            val m = tapeM(s)
+            cam.quad(m, tl, ts)?.takeIf { facesYou(it) }?.let { q ->
+                tape?.edges?.draw(c, cam, m, tl / Tape.W)
+                place(c, sprite("tape", tl, ts) { cv, w, h -> tape?.let { drawTape(cv, w, h, it) } }, q, tl, ts, SPRITE_K, PAD.toFloat(), 255)
+            }
+        }
+        cam.quad(pocketM(s), pocketW, pocketH)?.takeIf { facesYou(it) }?.let { q ->
+            place(c, sprite("pocket", pocketW, pocketH) { cv, w, h -> pocket(cv, w, h) }, q, pocketW, pocketH, SPRITE_K, PAD.toFloat(), 255)
+        }
     }
 
     // ---------- the faces ----------
@@ -546,6 +589,38 @@ class CaseRenderer(
             c.drawCircle(hx, sy, 15 * u, paint); paint.shader = null
             paint.color = 0xB3FFFFFF.toInt(); c.drawRoundRect(hx - 2.5f * u, sy - 12 * u, hx + 2.5f * u, sy + 12 * u, 2 * u, 2 * u, paint)
         }
+    }
+
+    /**
+     * The clear pocket in the lid that holds the head end of the tape: a ribbed wall with a thumb notch, and a tab
+     * above and below. Seen from inside the lid the hinge is on the right, so it's drawn hinge-left and mirrored.
+     */
+    private fun pocket(c: Canvas, w: Float, h: Float) {
+        c.save(); c.translate(w, 0f); c.scale(-1f, 1f)
+        val x1 = pocketWall
+        paint.reset(); paint.isAntiAlias = true
+        // the hinge side runs off the picture, so it has no edge drawn
+        fun tongue(left: Float, top: Float, right: Float, bottom: Float, r: Float) = Path().apply {
+            addRoundRect(left, top, right, bottom, floatArrayOf(0f, 0f, r, r, r, r, 0f, 0f), Path.Direction.CW)
+        }
+        val wall = tongue(-10 * u, u, x1, h - u, 12 * u)
+        wall.op(Path().apply { addCircle(x1, h / 2, 39 * u, Path.Direction.CW) }, Path.Op.DIFFERENCE)
+        paint.shader = LinearGradient(0f, 0f, x1, 0f, intArrayOf(0x8C5F6E7A.toInt(), 0x6696A5B0, 0x99EBF2F8.toInt()), floatArrayOf(0f, .65f, 1f), Shader.TileMode.CLAMP)
+        c.drawPath(wall, paint)
+        paint.shader = null; paint.color = 0x1FFFFFFF
+        c.save(); c.clipPath(wall)
+        var y = 0f; while (y < h) { c.drawRect(0f, y, x1, y + 2 * u, paint); y += 16 * u }
+        c.restore()
+        val tabs = listOf(4 * u, h - 24 * u).map { top -> tongue(x1 - 4 * u, top, x1 - 4 * u + ts * .2f, top + 20 * u, 8 * u) }
+        for (tab in tabs) {
+            paint.shader = LinearGradient(x1 - 4 * u, 0f, w, 0f, 0x8078878F.toInt(), 0x99F0F5FA.toInt(), Shader.TileMode.CLAMP)
+            c.drawPath(tab, paint)
+        }
+        paint.shader = null; paint.style = Paint.Style.STROKE; paint.strokeWidth = 3 * u; paint.color = 0xE6FAFCFF.toInt()
+        c.drawPath(wall, paint)
+        for (tab in tabs) c.drawPath(tab, paint)
+        paint.style = Paint.Style.FILL
+        c.restore()
     }
 
     /** The tape itself, drawn by the player's own cassette renderer, squeezed into this face. */
