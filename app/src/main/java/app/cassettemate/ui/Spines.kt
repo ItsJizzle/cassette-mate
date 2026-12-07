@@ -28,20 +28,26 @@ data class SpineColours(val bg: Int, val acc: Int, val fg: Int)
 class SpineData(val art: Bitmap?, val colours: SpineColours)
 
 object Spines {
-    private val cache = LruCache<String, SpineData>(400)
+    // held by size, not by number: 400 covers would be well over 100 MB
+    private val cache = object : LruCache<String, SpineData>(24 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: SpineData) = value.art?.allocationByteCount ?: 1
+    }
+    // the colours are tiny and are kept after their picture is dropped, so a spine never goes back to grey
+    private val colourCache = LruCache<String, SpineColours>(4000)
     private val tapes = object : LruCache<String, Bitmap>(24 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
     }
     private val plain = SpineColours(0xFF3A3A3E.toInt(), 0xFFF2C200.toInt(), 0xFFEDEDED.toInt())
 
     fun cached(a: Album): SpineData? = cache.get(a.key)
+    fun colours(a: Album): SpineColours? = colourCache.get(a.key)
 
     /** Blocking: call off the main thread. */
     fun load(a: Album): SpineData {
         cache.get(a.key)?.let { return it }
         val art = AlbumArt.load(a, 320).bitmap
         val d = SpineData(art, art?.let { coloursFrom(it) } ?: plain)
-        if (art != null) cache.put(a.key, d)   // no art yet may be a read that failed: try again next time
+        if (art != null) { cache.put(a.key, d); colourCache.put(a.key, d.colours) }   // no art yet may be a read that failed: try again next time
         return d
     }
 

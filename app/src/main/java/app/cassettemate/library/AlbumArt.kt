@@ -13,6 +13,7 @@ import java.io.File
 /**
  * Album art, read only: the folder's own picture (cover.jpg and friends, the largest if there are several), otherwise
  * the picture embedded in the first track. Decoded no bigger than asked, and kept in memory for reuse.
+ * (A 3000-pixel cover is 36 MB decoded whole, and 10 MB at the 1600 the cassette needs.)
  */
 object AlbumArt {
     enum class Source { FOLDER, EMBEDDED, ONLINE, NONE }
@@ -42,16 +43,25 @@ object AlbumArt {
         return synchronized(decoding) {
             cache.get(key)?.let { return it }
             failed = false
-            val art = folderPictures(album.folder).firstNotNullOfOrNull { f ->
-                decodeFile(f.path, maxPx)?.let { Art(it, Source.FOLDER, f.name) }
-            } ?: album.tracks.firstOrNull()?.let { t -> embedded(t.path, maxPx)?.let { Art(it, Source.EMBEDDED, t.fileName) } }
-            ?: Finds.find(Kind.COVER, album.key)?.let { f -> decodeFile(f.file!!, maxPx)?.let { Art(it, Source.ONLINE, f.source) } }
-            ?: Art(null, Source.NONE, null)
+            val art = read(album, maxPx)
             // a picture that failed to read is tried again next time instead of being remembered as missing
             if (art.bitmap != null || !failed) cache.put(key, art)
             art
         }
     }
+
+    /**
+     * The cover in all its detail (up to 3000 pixels), for zooming into in the art viewer. Not kept: it's let go
+     * when the viewer closes. Blocking.
+     */
+    fun full(album: Album): Bitmap? = synchronized(decoding) { read(album, 3000).bitmap }
+
+    private fun read(album: Album, maxPx: Int): Art =
+        folderPictures(album.folder).firstNotNullOfOrNull { f ->
+            decodeFile(f.path, maxPx)?.let { Art(it, Source.FOLDER, f.name) }
+        } ?: album.tracks.firstOrNull()?.let { t -> embedded(t.path, maxPx)?.let { Art(it, Source.EMBEDDED, t.fileName) } }
+        ?: Finds.find(Kind.COVER, album.key)?.let { f -> decodeFile(f.file!!, maxPx)?.let { Art(it, Source.ONLINE, f.source) } }
+        ?: Art(null, Source.NONE, null)
 
     private val decoding = Any()
     private var failed = false
@@ -101,8 +111,8 @@ object AlbumArt {
         val bytes = MediaMetadataRetriever().run { try { setDataSource(path); embeddedPicture } finally { release() } } ?: return null
         val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
-        o.inSampleSize = sampleSize(o.outWidth, o.outHeight, maxPx); o.inJustDecodeBounds = false
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o) ?: fail("the picture in $path", null)
+        shrinkTo(o, maxPx)
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)?.unscaled() ?: fail("the picture in $path", null)
     } catch (e: Throwable) { fail("the picture in $path", e) }
 
     private fun decodeFile(path: String, maxPx: Int): Bitmap? = try {
@@ -110,10 +120,35 @@ object AlbumArt {
         BitmapFactory.decodeFile(path, o)
         if (o.outWidth <= 0) fail("$path (size unreadable)", null)
         else {
-            o.inSampleSize = sampleSize(o.outWidth, o.outHeight, maxPx); o.inJustDecodeBounds = false
-            BitmapFactory.decodeFile(path, o) ?: fail(path, null)
+            shrinkTo(o, maxPx)
+            BitmapFactory.decodeFile(path, o)?.unscaled() ?: fail(path, null)
         }
     } catch (e: Throwable) { fail(path, e) }
+
+    /** An encoded picture (a file's bytes) decoded no bigger than [maxPx], or null if it can't be read. */
+    fun decode(bytes: ByteArray, maxPx: Int): Bitmap? = runCatching {
+        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
+        shrinkTo(o, maxPx)
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)?.unscaled()
+    }.getOrNull()
+
+    /** A picture file decoded no bigger than [maxPx], or null if it can't be read. */
+    fun decode(path: String, maxPx: Int): Bitmap? = synchronized(decoding) { decodeFile(path, maxPx) }
+
+    /**
+     * Sets up [o] (which has just read a picture's size) to decode it at [maxPx] on its long side: halved as far as
+     * that allows, then scaled the rest of the way as it's read. A picture only a little over is left as it is.
+     */
+    private fun shrinkTo(o: BitmapFactory.Options, maxPx: Int) {
+        o.inSampleSize = sampleSize(o.outWidth, o.outHeight, maxPx)
+        val long = maxOf(o.outWidth, o.outHeight) / o.inSampleSize
+        if (long > maxPx * 1.1f) { o.inScaled = true; o.inDensity = long; o.inTargetDensity = maxPx }
+        o.inJustDecodeBounds = false
+    }
+
+    // the scaling above marks the picture with a screen density, which would have it drawn resized
+    private fun Bitmap.unscaled() = apply { density = Bitmap.DENSITY_NONE }
 
     /** The largest power-of-two shrink that still leaves the long side at least [maxPx]. */
     fun sampleSize(w: Int, h: Int, maxPx: Int): Int {

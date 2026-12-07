@@ -114,6 +114,7 @@ fun AppRoot(watcher: SessionWatcher) {
         // 0 = the cassette player (full screen), 1 = plain viewer, 2 = diagnostics
         var tab by rememberSaveable { mutableIntStateOf(0) }
         var libOpen by rememberSaveable { mutableStateOf(false) }
+        var viewingArt by remember { mutableStateOf(false) }   // full-screen art: nothing of the library over it
         // the case that's out (and where its spine was), and the album whose tape is in the air on its way to the deck
         // (the deck shows no tape of its own until it lands)
         var case by remember { mutableStateOf<Pair<Album, androidx.compose.ui.geometry.Rect?>?>(null) }
@@ -141,9 +142,10 @@ fun AppRoot(watcher: SessionWatcher) {
                     PlayerScreen(
                         state, watcher, library, covered = libOpen || (case != null && landing == null), hideTape = landing != null,
                         onMenu = { tab = 1 }, onLibrary = { libOpen = true }, onCase = { a -> case = a to null },
+                        onViewer = { viewingArt = it },
                     )
                 }
-                if (!libOpen && !library.isEmpty) RackPeek(
+                if (!libOpen && !viewingArt && !library.isEmpty) RackPeek(
                     library, portrait, u, Modifier.align(if (portrait) Alignment.BottomCenter else Alignment.CenterStart),
                 ) { libOpen = true }
                 // The library stays built once it's been made (a moment after the app opens), waiting off the edge of the

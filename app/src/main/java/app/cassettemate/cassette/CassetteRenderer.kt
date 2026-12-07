@@ -57,7 +57,7 @@ class CassetteLook(
 class CassetteRenderer(private val look: CassetteLook, private val pxPerMm: Float, private val upright: Boolean = false) {
     private val st = look.shell.style
     private val v2 = Finish.v2
-    private val opaque = st == ShellStyle.SOLID || st == ShellStyle.TWOTONE
+    internal val opaque = st == ShellStyle.SOLID || st == ShellStyle.TWOTONE
     private val clear = st == ShellStyle.CLEAR
     private val shellCol = if (clear) hex("#eef4f7") else look.shell.shell.c()
     private val light = opaque && look.shell.shell.lum() > .35f
@@ -435,27 +435,47 @@ class CassetteRenderer(private val look: CassetteLook, private val pxPerMm: Floa
         tape.lineTo(r1.x, r1.y)
     }
 
-    /**
-     * Draws the cassette at track position [posMs] of [durMs] ([p] overrides the progress, for winding).
-     * [timeMs] drives the scrolling text.
-     */
     /** The still back half on its own, to bake into the background (then pass withBack = false to [draw]). */
     fun drawBackLayer(c: Canvas) = c.drawBitmap(back, null, dst, bmpPaint)
 
-    fun draw(c: Canvas, posMs: Long, durMs: Long, timeMs: Long, p: Float? = null, withBack: Boolean = true) {
+    // A solid shell hides the tape everywhere but its holes, so the moving parts are only drawn where a hole can
+    // show them: the strip across the hubs and window, and the strip with the openings along the bottom. Most of
+    // each pack is behind plastic, and shading it 60 times a second was work for nothing.
+    private val hubStrip = RectF(HUB_L - 7.5f, HUB_Y - 7.5f, HUB_R + 7.5f, HUB_Y + 7.5f)
+    private val bottomStrip = RectF(0f, 56f, W, H)
+
+    private inline fun Canvas.within(r: RectF?, block: () -> Unit) {
+        val s = save()
+        if (r != null) clipRect(r)
+        block()
+        restoreToCount(s)
+    }
+
+    /**
+     * Draws the cassette at track position [posMs] of [durMs] ([p] overrides the progress, for winding).
+     * [timeMs] drives the scrolling text. [trim] off draws the moving parts whole, to check that trimming them
+     * changes nothing.
+     */
+    fun draw(c: Canvas, posMs: Long, durMs: Long, timeMs: Long, p: Float? = null, withBack: Boolean = true, trim: Boolean = true) {
         val prog = p ?: if (durMs > 0) (posMs.toFloat() / durMs).coerceIn(0f, 1f) else 0f
         val rl = Tape.rLeft(prog); val rr = Tape.rRight(prog)
         val (aL, aR) = Tape.reelAngles(posMs, durMs)
+        val hidden = trim && opaque
         if (withBack) c.drawBitmap(back, null, dst, bmpPaint)
         tapePath(rl, rr)
-        c.drawPath(tape, tapeDark); c.drawPath(tape, tapeShine)
-        c.pack(HUB_L, rl); c.pack(HUB_R, rr)
-        c.hub(HUB_L, aL); c.hub(HUB_R, aR)
-        for (x in listOf(Tape.ROLL_LX, Tape.ROLL_RX)) {
-            c.drawCircle(x, Tape.ROLL_Y, Tape.ROLL_R, rollerFill); c.drawCircle(x, Tape.ROLL_Y, Tape.ROLL_R, rollerEdge)
-            c.drawCircle(x - .4f, Tape.ROLL_Y - .4f, .6f, rollerHi); c.drawCircle(x, Tape.ROLL_Y, .42f, rollerPin)
+        c.within(if (hidden) hubStrip else null) {
+            c.drawPath(tape, tapeDark); c.drawPath(tape, tapeShine)
+            c.pack(HUB_L, rl); c.pack(HUB_R, rr)
+            c.hub(HUB_L, aL); c.hub(HUB_R, aR)
         }
-        c.drawRect(47.2f, 57.2f, 53.2f, 58.7f, pad1); c.drawRect(47.6f, 58.7f, 52.8f, 59.6f, pad2); c.drawPath(springPath, spring)
+        c.within(if (hidden) bottomStrip else null) {
+            if (hidden) { c.drawPath(tape, tapeDark); c.drawPath(tape, tapeShine) }
+            for (x in listOf(Tape.ROLL_LX, Tape.ROLL_RX)) {
+                c.drawCircle(x, Tape.ROLL_Y, Tape.ROLL_R, rollerFill); c.drawCircle(x, Tape.ROLL_Y, Tape.ROLL_R, rollerEdge)
+                c.drawCircle(x - .4f, Tape.ROLL_Y - .4f, .6f, rollerHi); c.drawCircle(x, Tape.ROLL_Y, .42f, rollerPin)
+            }
+            c.drawRect(47.2f, 57.2f, 53.2f, 58.7f, pad1); c.drawRect(47.6f, 58.7f, 52.8f, 59.6f, pad2); c.drawPath(springPath, spring)
+        }
         c.drawBitmap(front, null, dst, bmpPaint)
         if (marquees.isNotEmpty()) {
             val s = c.save(); c.clipPath(labelPath)

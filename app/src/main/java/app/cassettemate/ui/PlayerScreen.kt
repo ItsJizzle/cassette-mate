@@ -162,7 +162,7 @@ internal fun ownLabelText(album: Album, index: Int): LabelText {
  */
 @Composable
 fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, covered: Boolean = false, hideTape: Boolean = false,
-                 onMenu: () -> Unit, onLibrary: () -> Unit, onCase: (Album) -> Unit = {}) {
+                 onMenu: () -> Unit, onLibrary: () -> Unit, onCase: (Album) -> Unit = {}, onViewer: (Boolean) -> Unit = {}) {
     val ctx = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val memory = remember { LabelMemory(ctx) }
@@ -190,6 +190,7 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
     val aKey = artKey(art)
     var badge by remember { mutableStateOf<String?>(null) }
     var viewing by remember { mutableStateOf(false) }   // the art viewer is open
+    LaunchedEffect(viewing) { onViewer(viewing) }
     var badgeN by remember { mutableIntStateOf(0) }
     LaunchedEffect(badgeN) { if (badgeN > 0) { delay(650); badge = null } }
 
@@ -584,7 +585,11 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
         AnimatedVisibility(viewing && art != null, enter = fadeIn(tween(180)), exit = fadeOut(tween(180))) {
             // the art stays on screen while it fades out, even if the track changes underneath
             val shown = remember { art }
-            if (shown != null && !shown.isRecycled) ArtViewer(shown) { viewing = false }
+            // the own library's cover is read again in full while it's open, for zooming into
+            val from = remember { ownAlbum }
+            val full by produceState<Bitmap?>(null) { value = from?.let { a -> withContext(Dispatchers.IO) { AlbumArt.full(a) } } }
+            val best = full ?: shown
+            if (best != null && !best.isRecycled) ArtViewer(best) { viewing = false }
         }
 
         AnimatedVisibility(badge != null, Modifier.align(Alignment.Center), enter = fadeIn() + scaleIn(initialScale = .8f), exit = fadeOut()) {

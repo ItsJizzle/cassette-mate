@@ -391,7 +391,7 @@ private fun Spine(a: Album, rowH: Float, u: Float, onClick: (androidx.compose.ui
     val hsN by HuntSettings.changes.collectAsState()
     val fcN by Finds.changes.collectAsState()
     val lettering by produceState(Lettering.cached(a.artist), a.artist, hsN, fcN) { value = withContext(Dispatchers.IO) { Lettering.load(ctx, a.artist) } }
-    val col = data?.colours
+    val col = data?.colours ?: Spines.colours(a)
     val bg = Color(col?.bg ?: 0xFF2C2C30.toInt())
     val fg = Color(col?.fg ?: 0xFFE6E6E6.toInt())
     val acc = Color(col?.acc ?: 0xFFF2C200.toInt())

@@ -9,6 +9,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.CacheBitmapLoader
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import app.cassettemate.MainActivity
@@ -66,7 +67,7 @@ class PlaybackService : MediaSessionService() {
             this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val s = MediaSession.Builder(this, player).setSessionActivity(open).build()
+        val s = MediaSession.Builder(this, player).setSessionActivity(open).setBitmapLoader(CacheBitmapLoader(SessionArt)).build()
         session = s
         OwnSession.token.value = s.platformToken
         restore(player)
