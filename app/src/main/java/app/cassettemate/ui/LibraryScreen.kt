@@ -204,7 +204,8 @@ fun LibraryScreen(
         val u = minOf(wPx, hPx) / 750f
         fun d(px: Float): Dp = with(density) { px.toDp() }
         val navH = 84 * u
-        val rowH = (hPx - navH - 16 * u) / if (portrait) 11 else 6
+        val shelves = if (portrait) 11 else 6      // how many slots tall the rack is
+        val rowH = (hPx - navH - 16 * u) / shelves
         val close by rememberUpdatedState(onClose)
 
         // close it back towards the edge it came from: down (from the top of the list, or on the bar) upright, left on its side
@@ -253,10 +254,14 @@ fun LibraryScreen(
                             contentPadding = PaddingValues(start = d(pad), end = d(pad), top = d(16 * u), bottom = d(30 * u)),
                             horizontalArrangement = Arrangement.spacedBy(d(26 * u)),
                         ) {
-                            if (artistFilter != null) item(span = { GridItemSpan(maxLineSpan) }) {
-                                RackHead(artistFilter!!, st, u) { artistFilter = null }
+                            // an artist's drawer: their name takes the top shelf
+                            artistFilter?.let { n ->
+                                item(span = { GridItemSpan(maxLineSpan) }) {
+                                    RackHead(n, library.artists.firstOrNull { it.name.equals(n, true) }, st, rowH, u) { artistFilter = null }
+                                }
                             }
                             items(list, key = { it.key }) { a -> Slot(st, rowH, u) { Spine(a, rowH, u) { r -> onOpen(a, r) } } }
+                            items(emptySlots(list.size, if (portrait) 1 else 2, shelves - if (artistFilter != null) 1 else 0)) { Slot(st, rowH, u) {} }
                         }
                     }
                     LibTab.ARTISTS -> LazyVerticalGrid(
@@ -277,6 +282,7 @@ fun LibraryScreen(
                             horizontalArrangement = Arrangement.spacedBy(d(26 * u)),
                         ) {
                             items(pls, key = { it.file }) { pl -> Slot(st, rowH, u) { MixtapeSpine(pl, rowH, u) { onPlaylist(pl) } } }
+                            items(emptySlots(pls.size, if (portrait) 1 else 2, shelves)) { Slot(st, rowH, u) {} }
                         }
                     }
                     LibTab.TAPES -> LazyVerticalGrid(
@@ -518,15 +524,42 @@ private fun FitText(text: String, max: TextUnit, min: TextUnit, style: TextStyle
     )
 }
 
+/** An artist's drawer front: their picture as a badge, their name in their own logo or lettering, and the way back. */
 @Composable
-private fun RackHead(name: String, st: OrgStyle, u: Float, onClear: () -> Unit) {
+private fun RackHead(name: String, artist: Artist?, st: OrgStyle, rowH: Float, u: Float, onClear: () -> Unit) {
     val density = LocalDensity.current
     fun sp(px: Float) = with(density) { px.toSp() }
     fun d(px: Float) = with(density) { px.toDp() }
-    Row(Modifier.padding(start = d(4 * u), top = d(12 * u), bottom = d(14 * u)), verticalAlignment = Alignment.CenterVertically) {
-        Text(name, color = st.head, fontFamily = CondFont, fontSize = sp(30 * u), letterSpacing = .06.em, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false))
-        Spacer(Modifier.width(d(14 * u)))
+    val ctx = LocalContext.current
+    val hsN by HuntSettings.changes.collectAsState()
+    val fcN by Finds.changes.collectAsState()
+    val pic by produceState<Bitmap?>(null, name, fcN) { value = withContext(Dispatchers.IO) { artist?.let { AlbumArt.artist(it, 160) } } }
+    val lettering by produceState(Lettering.cached(name), name, hsN, fcN) { value = withContext(Dispatchers.IO) { Lettering.load(ctx, name) } }
+    Row(Modifier.fillMaxWidth().height(d(rowH)).padding(start = d(4 * u), bottom = d(8 * u)), verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier.size(d(rowH * .82f)).shadow(d(8 * u), CircleShape).clip(CircleShape).background(Color(0xFF2A2A2E))
+                .drawWithContent { drawContent(); drawCircle(st.head.copy(alpha = .55f), radius = size.width / 2 - 1.5f * u, style = Stroke(3 * u)) },
+            contentAlignment = Alignment.Center,
+        ) {
+            val p = pic
+            if (p != null) Image(p.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            else Text(name.take(1).uppercase(), color = Color(0xFFBDBDBD), fontFamily = ArtistFont, fontSize = sp(rowH * .4f))
+        }
+        Box(Modifier.weight(1f).padding(horizontal = d(18 * u)), contentAlignment = Alignment.CenterStart) {
+            val lt = lettering
+            if (lt?.logo != null) {
+                Image(
+                    lt.logo.asImageBitmap(), name, Modifier.fillMaxWidth().height(d(rowH * .56f)), contentScale = ContentScale.Fit,
+                    alignment = Alignment.CenterStart, colorFilter = ColorFilter.tint(st.head),
+                )
+            } else {
+                val face = lt?.face?.takeIf { it != Letterface.BARLOW }
+                FitText(name, sp(rowH * .46f), sp(18 * u), TextStyle(
+                    color = st.head, fontFamily = face?.let { letterFamily(it) } ?: ArtistFont,
+                    fontWeight = if (face == null) FontWeight.Bold else null,
+                ).tight(1.15f))
+            }
+        }
         Text(
             "All albums ✕", color = st.head, fontFamily = CondFont, fontSize = sp(20 * u),
             modifier = Modifier.clip(RoundedCornerShape(d(20 * u))).background(Color(0x4D000000)).clickable(onClick = onClear)
