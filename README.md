@@ -33,6 +33,7 @@ Since 0.6.0: media keys on the deck, a library button, smoother case and tape lo
   Diagnostics).
 - **Following another player:** when Namida, HiByMusic or another app starts playing, the cassette shows its track
   and the keys control it. Whatever you play in Cassette Mate itself stays on the deck, paused or not.
+- **Turned end for end:** the deck turns to match.
 - **Held upright:** the deck stays sideways, and a home bar appears on the player's real bottom edge. The volume
   buttons show an upright volume bar there too (drag along it, or keep pressing).
 - **Tape motion:** the playing tape is redrawn 30 times a second, to go easy on the battery. The menu's settings

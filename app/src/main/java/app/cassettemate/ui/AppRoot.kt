@@ -129,7 +129,7 @@ fun AppRoot(watcher: SessionWatcher) {
         // Only the library and the case turn with the device; everything else stays landscape. The screen doesn't turn
         // back until the library has slid right off it.
         val rotFree = libOpen || libShowing || case != null
-        val held = if (rotFree) Hold.held.intValue else -1
+        val held = Hold.held.intValue
         LaunchedEffect(rotFree, held) { (ctx as? app.cassettemate.MainActivity)?.followRotation(rotFree) }
         var landing by remember { mutableStateOf<Album?>(null) }
         // once the tape is in the air the rack goes at once, not sliding, so the deck shows through as the case fades

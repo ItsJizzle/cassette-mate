@@ -18,7 +18,7 @@ class MainActivity : ComponentActivity() {
         @Volatile var devOrient = false
     }
 
-    /** The landscape the deck last used (Surface rotation in degrees, 90 or 270), to go back to when held upright. */
+    /** The way the player was last held sideways (Surface rotation in degrees, 90 or 270). */
     private var lastLand = 90
 
     /** The screen's own turn now, in degrees (Surface.ROTATION_* × 90). */
@@ -26,24 +26,31 @@ class MainActivity : ComponentActivity() {
     fun displayTurn(): Int = windowManager.defaultDisplay.rotation * 90
 
     /**
-     * Which landscape the deck will come back in (90 or 270): the screen's own, if it's landscape now; else, held
-     * upright, the one it was in before. [followRotation] locks to it, and the tape flying in from the case lands
-     * turned to match, so the hand-over is seamless.
+     * Which landscape the deck is in (90 or 270): the way the player is held, if that's sideways; held upright, the
+     * side it was last on. It goes by the hand, never by what the screen last did, so the deck can't be left the wrong
+     * way round. [followRotation] locks to it, and the tape flying in from the case lands turned to match.
      */
-    fun deckLandscape(): Int = displayTurn().let { r -> if (r == 90 || r == 270) r else lastLand }
+    fun deckLandscape(): Int {
+        app.cassettemate.ui.Hold.held.intValue.let { if (it == 90 || it == 270) lastLand = it }
+        return lastLand
+    }
 
     /** How far the deck will be turned from the screen as it's drawn now (0 in landscape), clockwise in degrees. */
     fun deckTurn(): Int = Math.floorMod(deckLandscape() - displayTurn(), 360)
 
     /**
-     * The deck and the menu screens stay landscape, locked the way round the player is held so they never flip.
+     * The deck and the menu screens stay landscape, turning end for end with the player.
      * The library and the case ([free]) come out the way the player is held ([Hold.held]), whether or not Android's
      * auto-rotate is on: with it off, following Android swung them to portrait however the player was being held.
      */
     fun followRotation(free: Boolean) {
         if (devOrient) return
-        if (free) { displayTurn().takeIf { it == 90 || it == 270 }?.let { lastLand = it } }
-        requestedOrientation = when (if (free) app.cassettemate.ui.Hold.held.intValue else deckLandscape()) {
+        val held = app.cassettemate.ui.Hold.held.intValue
+        val deck = deckLandscape()
+        val to = if (free) held else deck
+        // the icons' quarter-turn for the screen as it's about to be (the sensor only says again when it's moved)
+        app.cassettemate.ui.Hold.turn.intValue = Math.floorMod(held - to, 360)
+        requestedOrientation = when (to) {
             0 -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
             180 -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT
             270 -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
