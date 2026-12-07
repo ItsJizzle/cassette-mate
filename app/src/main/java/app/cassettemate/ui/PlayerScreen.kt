@@ -15,6 +15,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.withFrameNanos
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.flow.first
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.animation.core.LinearEasing
 import app.cassettemate.cassette.EjectFlight
 import android.graphics.Bitmap
@@ -113,10 +116,11 @@ private const val LID_OPEN_DEG = -104f
 private val LID_OPENING = CubicBezierEasing(.4f, 0f, .6f, 1f)
 private val LID_SHUTTING = CubicBezierEasing(.5f, 0f, .3f, 1.12f)
 
-/** Ejecting: the tape's way out, how long the bare deck shows, and the drop back in if nothing else is picked. */
+/** Ejecting: the tape's way out (going back in is the same, backwards), and how long the bare deck shows. */
 private const val EJECT_MS = 650
-private const val BARE_MS = 800L
-private const val DROP_MS = 450
+private const val BARE_MS = 350L
+/** Held upright, the screen turning for the library keeps the bare deck up for about half a second by itself. */
+private const val BARE_TURNING_MS = 50L
 /** How far above or below the eject button a tap on the left plate still counts, mm. */
 private const val EJECT_HIT = 8f
 
@@ -172,7 +176,8 @@ internal fun ownLabelText(album: Album, index: Int): LabelText {
  */
 @Composable
 fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, covered: Boolean = false, hideTape: Boolean = false,
-                 onMenu: () -> Unit, onLibrary: () -> Unit, onCase: (Album) -> Unit = {}) {
+                 onMenu: () -> Unit, onLibrary: () -> Unit, onCase: (Album) -> Unit = {},
+                 incoming: Long? = null, libraryGone: Boolean = true, onLanded: () -> Unit = {}) {
     val ctx = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val memory = remember { LabelMemory(ctx) }
@@ -193,8 +198,10 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
         value = if (info == null) null else withContext(Dispatchers.IO) { Lettering.load(ctx, text0.artist) }
     }
     val text = text0.lettered(lettering)
+    var artFor by remember { mutableStateOf<String?>(null) }   // whose [libArt] is: it holds the last one while loading
     val libArt by produceState<AlbumArt.Art?>(null, ownAlbum?.key) {
         value = ownAlbum?.let { a -> withContext(Dispatchers.IO) { AlbumArt.load(a, 1600) } }
+        artFor = ownAlbum?.key
     }
     val art = if (ownAlbum != null) libArt?.bitmap ?: info?.art else info?.art
     val aKey = artKey(art)
@@ -216,7 +223,9 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
         val s = Tape.fitScale(fw, fh)
         val turnDeg = if (upright) ((ctx as? app.cassettemate.MainActivity)?.deckTurn() ?: 90).toFloat() else 0f
         val deck = remember(fw, fh, s) { DeckRenderer(fw / s, fh / s, s) }
-        val parts = rememberDeckParts(art, aKey, text, layout, deck, s, fw, fh, gather = covered || hideTape)
+        // a picked tape isn't made until its own art is in: no sense building it with the last one's first
+        val (parts, partsCurrent) = rememberDeckParts(art, aKey, text, layout, deck, s, fw, fh, gather = covered || hideTape,
+            wait = incoming != null && ownAlbum != null && artFor != ownAlbum.key)
         val renderer = parts.renderer
         /** Puts the canvas in the cassette's millimetres, centred (and turned when upright). */
         fun toTapeFrame(n: android.graphics.Canvas) {
@@ -370,18 +379,50 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
             ejected = false
             out.snapTo(0f)
         }
-        LaunchedEffect(playing, hideTape) { if (playing || hideTape) { seat(); shutAgain() } }
+        val landedNow by rememberUpdatedState(onLanded)
+        LaunchedEffect(playing, hideTape) {
+            if (playing || hideTape) { seat(); shutAgain(); if (incoming != null) landedNow() }
+        }
+        // A tape picked straight from the library (the wall of tapes, or a mixtape): the deck is bare as the library
+        // slides off, then the tape comes down into it, the eject run backwards, and starts once it's in.
+        val arrived by rememberUpdatedState(
+            incoming != null && info?.own == true && info.mediaId == incoming.toString() &&
+                artFor == ownAlbum?.key && partsCurrent && libraryGone && !upright,
+        )
+        LaunchedEffect(incoming) {
+            if (incoming == null) return@LaunchedEffect
+            ejectJob?.cancel(); ejectJob = null
+            ejected = true
+            out.snapTo(1f)
+            relid = false
+            if (lidShown != null) setLidOpen(true, instant = true)
+            // wait for the library to be off, and for the new label to stop changing (art and lettering come a moment apart)
+            withTimeoutOrNull(3000) { do { snapshotFlow { arrived }.first { it }; delay(60) } while (!arrived) }
+            repeat(3) { withFrameNanos { } }
+            atFullSpeed { out.animateTo(0f, tween(EJECT_MS, easing = LinearEasing)) }
+            ejected = false
+            if (lidShown != null) setLidOpen(false)
+            landedNow()
+        }
+        /** A touch while the tape is on its way down: it's simply in. */
+        fun landNow() {
+            scope.launch { out.snapTo(0f) }
+            ejected = false
+            if (lidShown != null) setLidOpen(false)
+            landedNow()
+        }
         // the library shut with nothing picked: the same tape drops back in
         LaunchedEffect(covered) {
-            if (covered || out.value == 0f || ejectJob?.isActive == true) return@LaunchedEffect
+            if (covered || incoming != null || out.value == 0f || ejectJob?.isActive == true) return@LaunchedEffect
             delay(450)   // the library slides off, and a tape picked from it has the time to arrive
-            atFullSpeed { out.animateTo(0f, tween(DROP_MS, easing = LinearEasing)) }
+            atFullSpeed { out.animateTo(0f, tween(EJECT_MS, easing = LinearEasing)) }
             ejected = false
             shutAgain()
         }
 
         // a new tape (and the app opening): the lid is open as it goes in, then swings shut on it
         LaunchedEffect(albumKey) {
+            if (incoming != null) return@LaunchedEffect   // dealt with above
             seat(); relid = false
             if (lidShown != null) { setLidOpen(true, instant = true); delay(280); setLidOpen(false) }
         }
@@ -410,7 +451,7 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
         }
         /** The tape lifts out and away, the bare deck shows for a moment, then the library comes out for another. */
         fun eject() {
-            if (ejectJob?.isActive == true || out.value > 0f) return
+            if (incoming != null || ejectJob?.isActive == true || out.value > 0f) return
             live()?.let { watcher.send(it.pkg, Transport.PAUSE) }
             keysOpen = false
             ejectJob = scope.launch {
@@ -418,7 +459,7 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
                 if (lidShut()) { relid = true; setLidOpen(true); delay(LID_MS.toLong()) }
                 ejected = true   // the head drops away
                 atFullSpeed { out.animateTo(1f, tween(EJECT_MS, easing = LinearEasing)) }
-                delay(BARE_MS)
+                delay(if (Hold.held.intValue % 180 == 0) BARE_TURNING_MS else BARE_MS)
                 onLibrary()
             }
         }
@@ -455,6 +496,7 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
         var tapJob by remember { mutableStateOf<Job?>(null) }
 
         fun tapAt(o: Offset) {
+            if (incoming != null) return landNow()
             if (ejectJob?.isActive == true) return
             if (keysOpen) { keysOpen = false; return }
             val p = toTape(o)
@@ -514,7 +556,7 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
         }
 
         fun swipe(start: Offset, dx: Float, dy: Float) {
-            if (ejectJob?.isActive == true) return
+            if (incoming != null || ejectJob?.isActive == true) return
             val adx = abs(dx); val ady = abs(dy)
             val tape = onTape(toTape(start))
             if (!upright) {
@@ -723,14 +765,14 @@ private fun buildDeckParts(art: Bitmap?, text: LabelText, layout: LabelLayout, d
  */
 @Composable
 private fun rememberDeckParts(art: Bitmap?, aKey: String, text: LabelText, layout: LabelLayout, deck: DeckRenderer,
-                              s: Float, fw: Float, fh: Float, gather: Boolean): DeckParts {
+                              s: Float, fw: Float, fh: Float, gather: Boolean, wait: Boolean): Pair<DeckParts, Boolean> {
     val finish by app.cassettemate.cassette.Finish.changes.collectAsState()
     val want = listOf(aKey, text, layout, finish)
     var parts by remember(deck) { mutableStateOf(buildDeckParts(art, text, layout, deck, s, fw, fh)) }
     var built by remember(deck) { mutableStateOf(want) }
     val gatherNow by rememberUpdatedState(gather)
-    LaunchedEffect(want, deck) {
-        if (want == built) return@LaunchedEffect
+    LaunchedEffect(want, deck, wait) {
+        if (wait || want == built) return@LaunchedEffect
         if (gatherNow) delay(180)
         val fresh = withContext(Dispatchers.Default) { runCatching { buildDeckParts(art, text, layout, deck, s, fw, fh) }.getOrNull() }
             ?: return@LaunchedEffect
@@ -741,5 +783,5 @@ private fun rememberDeckParts(art: Bitmap?, aKey: String, text: LabelText, layou
         old.release()
     }
     DisposableEffect(deck) { onDispose { parts.release() } }
-    return parts
+    return parts to (built == want)   // and whether it's the tape asked for, or still the one before
 }

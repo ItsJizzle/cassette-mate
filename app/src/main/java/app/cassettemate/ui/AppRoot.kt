@@ -132,6 +132,16 @@ fun AppRoot(watcher: SessionWatcher) {
         val held = Hold.held.intValue
         LaunchedEffect(rotFree, held) { (ctx as? app.cassettemate.MainActivity)?.followRotation(rotFree) }
         var landing by remember { mutableStateOf<Album?>(null) }
+        // a tape picked straight from the library (its first track's id): loaded, but not started until it's in the deck
+        var incoming by remember { mutableStateOf<Long?>(null) }
+        fun pick(first: Long?, load: () -> Unit) {
+            // whatever's playing stops as its tape goes, and the deck turns to the app's own player
+            watcher.state.value.active?.takeIf { it.isPlaying }?.let { watcher.send(it.pkg, Transport.PAUSE) }
+            watcher.follow(ctx.packageName)
+            load()
+            incoming = first
+            libOpen = false
+        }
         // once the tape is in the air the rack goes at once, not sliding, so the deck shows through as the case fades
         var libQuiet by remember { mutableStateOf(false) }
         LaunchedEffect(libOpen) { if (libOpen) libQuiet = false }
@@ -152,6 +162,8 @@ fun AppRoot(watcher: SessionWatcher) {
                     PlayerScreen(
                         state, watcher, library, covered = libOpen || (case != null && landing == null), hideTape = landing != null,
                         onMenu = { tab = 1 }, onLibrary = { libOpen = true }, onCase = { a -> case = a to null },
+                        incoming = incoming, libraryGone = !libOpen && !libShowing,
+                        onLanded = { if (incoming != null) { incoming = null; OwnPlayer.play(ctx) } },
                     )
                 }
                 // The library stays built once it's been made (a moment after the app opens), waiting off the edge of the
@@ -183,8 +195,10 @@ fun AppRoot(watcher: SessionWatcher) {
                 ) {
                     LibraryScreen(
                         library, libStatus, libActive, libActive?.art, open = libOpen,
-                        onPlay = { a -> OwnPlayer.playAlbum(ctx, a); libOpen = false },
-                        onPlaylist = { pl -> OwnPlayer.playPlaylist(ctx, pl, library); libOpen = false },
+                        onPlay = { a -> pick(a.tracks.firstOrNull()?.id) { OwnPlayer.prepareAlbum(ctx, a) } },
+                        onPlaylist = { pl ->
+                            pick(pl.tracks.firstOrNull { library.find(it.id) != null }?.id) { OwnPlayer.preparePlaylist(ctx, pl, library) }
+                        },
                         onOpen = { a, r -> case = a to r },
                         onClose = { libOpen = false },
                         onAllow = { askMusic.launch(Permissions.music) },

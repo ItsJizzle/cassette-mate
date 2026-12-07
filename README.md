@@ -29,8 +29,9 @@ Since 0.6.0: media keys on the deck, a library button, smoother case and tape lo
   its case slides out; tap the case, or a track on its insert, to load the tape and play.
 - **On the cassette:** tap to play or pause, swipe left or right to change track, double-tap for the next label
   style. The red screw at the top right opens the track list.
-- **Eject:** tap the amber button on the deck's left plate (or EJECT in the keys tray). The tape lifts out, the bare
-  deck shows for a moment and the library comes out. Close it without picking and the tape drops back in.
+- **Eject:** tap the amber button on the deck's left plate (or EJECT in the keys tray). The tape's top edge tilts up,
+  it slides out, and the library comes out. Close it without picking and the tape goes back in.
+- **Tapes and mixtapes:** tap one and it slides down into the deck, its top edge presses home, and it plays.
 - **Keys tray:** swipe in from the right side of the deck. Its `⋯` button opens the menu (Viewer, Artwork,
   Diagnostics).
 - **Following another player:** when Namida, HiByMusic or another app starts playing, the cassette shows its track

@@ -7,9 +7,9 @@ import android.graphics.Paint
 import android.graphics.RectF
 
 /**
- * The tape on its way out of the deck when it's ejected: it lifts, tips back and leaves off the top of the screen,
- * showing the thickness of its shell, with its shadow dropping away on the deck. Run backwards, it drops back in.
- * It's the deck's own cassette drawn through a tilt, so the only picture of its own is a small soft shadow.
+ * The tape on its way out of the deck when it's ejected: its top edge lifts out towards you, hinged on the bottom edge,
+ * then it slides up off the screen. Run backwards it's a tape going in: down into the deck, and the top edge pressed
+ * home. It's the deck's own cassette drawn through a tilt, so the only picture of its own is a small soft shadow.
  *
  * [s] is pixels per mm and the screen is [fh] pixels tall (its short side). Everything is measured from the middle
  * of the deck, in landscape.
@@ -32,15 +32,16 @@ internal class EjectFlight(private val s: Float, fh: Float) {
     }
     private val shadow by shadowMade
 
+    /** How far the top edge is up, 0 to 1: it springs up quickly and settles (backwards, it's pressed home with a snap). */
+    private fun lift(way: Float) = (way / LIFT).coerceIn(0f, 1f).let { 1f - (1f - it) * (1f - it) }
+
+    /** How far it has slid, 0 to 1: away from rest slowly, gathering speed (backwards, it arrives and slows). */
+    private fun slid(way: Float) = ((way - LIFT) / (1f - LIFT)).coerceIn(0f, 1f).let { it * it }
+
     /** Where the cassette is [way] (0 seated, 1 gone) through the move. */
     fun place(way: Float): M4 {
-        val w = way.coerceIn(0f, 1f)
-        fun ease(t: Float) = t.coerceIn(0f, 1f).let { it * it * (3 - 2 * it) }
-        val lift = ease(w / .45f)        // up off the spindles first
-        val tip = ease(w / .75f)         // tipping back as it goes
-        val away = w * w * (.35f + .65f * w)   // and gathering speed off the top
-        return M4.translate(-80f * away * u, -1000f * away * u, 200f * lift * u) *
-            M4.rotX(52f * tip) * M4.rotY(-13f * tip) * M4.rotZ(-8f * tip)
+        val hinge = Tape.H * s / 2   // the bottom edge, below the middle
+        return M4.translate(0f, hinge - slid(way) * SLIDE * u) * M4.rotX(-TILT * lift(way)) * M4.translate(0f, -hinge)
     }
 
     /** The cassette face's corners on screen (x, y pairs), or null if it can't be seen at all. */
@@ -49,10 +50,10 @@ internal class EjectFlight(private val s: Float, fh: Float) {
     /** Draws it [way] through, on a canvas whose origin is the middle of the deck. */
     fun draw(c: Canvas, tape: CassetteRenderer, way: Float, posMs: Long, durMs: Long, timeMs: Long) {
         val q = corners(way) ?: return
-        // the shadow starts where the seated cassette's is, then falls away below it and thins
-        val up = (way / .45f).coerceIn(0f, 1f)
-        val sx = (.5f + 2f * up) * s; val sy = (1.2f + 12f * up) * s
-        shadowPaint.alpha = (150 * (1f - way * .75f)).toInt()
+        // the shadow starts where the seated cassette's is, drops further below as the top lifts, and thins as it leaves
+        val up = lift(way)
+        val sx = (.5f + 1.5f * up) * s; val sy = (1.2f + 6f * up) * s
+        shadowPaint.alpha = (150 * (1f - slid(way))).toInt()
         c.save()
         c.translate(sx, sy)
         matrix.setPolyToPoly(src, 0, q, 0, 4)
@@ -71,6 +72,12 @@ internal class EjectFlight(private val s: Float, fh: Float) {
 
     private companion object {
         const val PAD = 5f
+        /** The share of the move spent lifting the top edge, before it slides. */
+        const val LIFT = .36f
+        /** How far the top edge tips up towards you, degrees. */
+        const val TILT = 24f
+        /** How far it slides, in pixels of a 750-pixel-high screen: enough to be right off the top. */
+        const val SLIDE = 840f
         const val SHADOW_PX = 2f
     }
 }

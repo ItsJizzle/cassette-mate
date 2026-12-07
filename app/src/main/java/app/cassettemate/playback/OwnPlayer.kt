@@ -76,15 +76,15 @@ object OwnPlayer {
         c.play()
     }
 
-    /** Play a playlist from the top, as a mixtape: each track as its own album's. */
-    fun playPlaylist(ctx: Context, pl: Playlist, lib: Library) = queued(ctx, { pl.toMediaItems(lib) }) { c, items ->
+    /** Load a playlist from the top, as a mixtape (each track as its own album's), without starting it. */
+    fun preparePlaylist(ctx: Context, pl: Playlist, lib: Library) = queued(ctx, { pl.toMediaItems(lib) }) { c, items ->
         if (items.isEmpty()) return@queued
+        c.pause()
         Resume.playlist = pl.file
         c.setMediaItems(items, 0, 0L)
         c.repeatMode = Player.REPEAT_MODE_OFF
         c.shuffleModeEnabled = false
         c.prepare()
-        c.play()
     }
 }
 
