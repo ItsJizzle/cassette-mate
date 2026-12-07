@@ -222,6 +222,9 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
         DisposableEffect(deck) { onDispose { deck.release() } }
 
         val playing = info?.isPlaying == true
+        // the lamp behind the tape window: warms up as playing starts, dies away a little quicker
+        val lamp = remember { Animatable(0f) }
+        LaunchedEffect(playing) { lamp.animateTo(if (playing) 1f else 0f, tween(if (playing) 600 else 320)) }
         // the screen stays on while the cassette is showing and music plays (a setting); paused, the normal timeout applies
         val view = LocalView.current
         val screenOn = remember { ctx.getSharedPreferences("ui", Context.MODE_PRIVATE).getBoolean("screenOn", true) }
@@ -549,14 +552,18 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
             val pos = if (shownPos >= 0) shownPos.toLong() else info?.positionNow(now) ?: 0L
             drawIntoCanvas { c ->
                 val n = c.nativeCanvas
-                // while a tape flies in from its case, the deck is empty
-                if (hideTape) { val b0 = n.save(); toTapeFrame(n); deck.drawBody(n); n.restoreToCount(b0) }
-                else { val b0 = n.save(); n.translate(wPx / 2f, hPx / 2f); n.rotate(turnDeg); n.drawBitmap(parts.background, -fw / 2f, -fh / 2f, null); n.restoreToCount(b0) }
+                if (!hideTape) { val b0 = n.save(); n.translate(wPx / 2f, hPx / 2f); n.rotate(turnDeg); n.drawBitmap(parts.background, -fw / 2f, -fh / 2f, null); n.restoreToCount(b0) }
                 val sv = n.save()
                 toTapeFrame(n)
-                deck.drawHead(n, (1f - headIn.value) * HEAD_DROP_MM, overCassette = true)
-                deck.drawLed(n, playing)
-                if (!hideTape) renderer.draw(n, pos, dur, now, withBack = false)
+                val headDrop = (1f - headIn.value) * HEAD_DROP_MM
+                // while a tape flies in from its case, the deck is empty
+                if (hideTape) deck.drawEmpty(n, lamp.value, headDrop)
+                else {
+                    deck.drawUnder(n, renderer.opaque, lamp.value, headDrop)
+                    renderer.draw(n, pos, dur, now, withBack = false)
+                    val (left, right) = Tape.reelAngles(pos, dur)
+                    deck.drawOver(n, lamp.value, left, right)
+                }
                 val lr = lidR
                 if (lr != null) {
                     if (!lidAway()) lr.draw(n, LID_OPEN_DEG * lidA.value, 2600f * u / s)
@@ -642,7 +649,7 @@ private fun buildDeckParts(art: Bitmap?, text: LabelText, layout: LabelLayout, d
         Bitmap.createBitmap(fw.toInt().coerceAtLeast(1), fh.toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888).also {
             val n = android.graphics.Canvas(it)
             n.translate(fw / 2f, fh / 2f); n.scale(s, s); n.translate(-Tape.W / 2, -Tape.H / 2)
-            deck.drawBody(n); r.drawBackLayer(n)
+            deck.drawBody(n); deck.drawShadow(n); r.drawBackLayer(n)
         }
     }
     bg.prepareToDraw()   // on to the GPU now, not on the frame it's first needed

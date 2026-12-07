@@ -46,8 +46,12 @@ class RenderShots {
         val b = Bitmap.createBitmap(wPx, hPx, Bitmap.Config.ARGB_8888)
         val c = Canvas(b)
         c.translate(wPx / 2f, hPx / 2f); if (upright) c.rotate(90f); c.scale(s, s); c.translate(-Tape.W / 2, -Tape.H / 2)
-        d.draw(c, true, headDrop)
-        r.draw(c, (pos * 240_000).toLong(), 240_000, 0)
+        val at = (pos * 240_000).toLong()
+        d.drawBody(c); d.drawShadow(c); r.drawBackLayer(c)
+        d.drawUnder(c, r.opaque, 1f, headDrop)
+        r.draw(c, at, 240_000, 0, withBack = false)
+        val (left, right) = Tape.reelAngles(at, 240_000)
+        d.drawOver(c, 1f, left, right)
         if (lid != null) app.cassettemate.cassette.LidRenderer(lid, fw / s, fh / s, s).draw(c, lidDeg, 2600f * (minOf(wPx, hPx) / 750f) / s)
         File(out, "$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
         if (wPx > hPx) sheet += b
@@ -71,6 +75,36 @@ class RenderShots {
                 }
             }
         } finally { Finish.level = Finish.DEFAULT }
+    }
+
+    /** The deck's states, full size: empty as a tape comes in, then paused and playing, in solid and clear shells. */
+    @Test fun deckStates() {
+        assumeTrue(covers?.isDirectory == true && out != null)
+        val dir = File(out, "states").apply { mkdirs() }
+        val art = BitmapFactory.decodeFile(File(covers, "Northlane - Alien (2019) [metal].jpg").absolutePath)
+        val solid = CassetteLook.from(art, LabelText("Details Matter", "Northlane", "Alien", "2019", 'A', 8, 11, "Cassette Mate"), LabelLayout.ART_SMART)
+        val clear = CassetteLook(app.cassettemate.cassette.ShellPick(app.cassettemate.cassette.ShellStyle.CLEAR, solid.shell.shell, solid.shell.shell2, "test"),
+            solid.pal, art, solid.smartY, LabelLayout.CLASSIC, solid.text)
+        val s = Tape.fitScale(1334f, 750f)
+        val deck = DeckRenderer(1334 / s, 750 / s, s)
+        fun picture(name: String, look: CassetteLook?, lamp: Float, pos: Long = 84_000) {
+            val b = Bitmap.createBitmap(1334, 750, Bitmap.Config.ARGB_8888)
+            val c = Canvas(b)
+            c.translate(667f, 375f); c.scale(s, s); c.translate(-Tape.W / 2, -Tape.H / 2)
+            if (look == null) deck.drawEmpty(c, lamp, 3f) else {
+                val r = CassetteRenderer(look, s)
+                deck.drawBody(c); deck.drawShadow(c); r.drawBackLayer(c)
+                deck.drawUnder(c, r.opaque, lamp, if (lamp > 0f) 0f else 1.2f)
+                r.draw(c, pos, 240_000, 0, withBack = false)
+                val (left, right) = Tape.reelAngles(pos, 240_000)
+                deck.drawOver(c, lamp, left, right)
+            }
+            File(dir, "$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        picture("empty-lit", null, 1f); picture("empty-dark", null, 0f)
+        picture("solid-paused", solid, 0f); picture("solid-playing", solid, 1f)
+        picture("clear-paused", clear, 0f); picture("clear-playing", clear, 1f)
+        picture("solid-start", solid, 1f, 6_000); picture("solid-end", solid, 1f, 234_000)
     }
 
     /** Every pickable app icon from its real resources, as a launcher's rounded square shows it, on one sheet. */
