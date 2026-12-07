@@ -33,7 +33,7 @@ class DeckRenderer(private val vw: Float, private val vh: Float, private val pxP
     private val side = (-x0 - 1.8f).coerceAtMost(11f)
 
     /** Where the eject button is, on the plate left of the cassette (mm); null where the screen leaves it no room. */
-    val ejectAt: Pair<Float, Float>? get() = if (side > 4.5f) (-1.8f - side / 2) to EJECT_Y else null
+    val ejectAt: Pair<Float, Float>? get() = if (side > 4.5f) (-1.8f - side * FURNITURE_IN) to EJECT_Y else null
 
     private val bmpPaint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val turnPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
@@ -155,7 +155,8 @@ class DeckRenderer(private val vw: Float, private val vh: Float, private val pxP
     private fun Canvas.sides() {
         val w = side * .62f
         for (dir in listOf(1f, -1f)) {
-            val cx = if (dir > 0) -1.8f - side / 2 else W + 1.8f + side / 2
+            // over the guide, not midway across the plate: the screen's edges (and the R4's bezel) crowd anything further out
+            val cx = if (dir > 0) -1.8f - side * FURNITURE_IN else W + 1.8f + side * FURNITURE_IN
             val inner = if (dir > 0) -1.8f else W + 1.8f
             val block = Path().apply {
                 moveTo(inner, 34f); lineTo(inner - dir * w * .55f, 34f); lineTo(inner - dir * w, 41f); lineTo(inner - dir * w, 58f)
@@ -165,10 +166,9 @@ class DeckRenderer(private val vw: Float, private val vh: Float, private val pxP
             drawPath(block, fill(linBox(inner - w, 34f, w * 2, 26f, 0f, 0f, 1f, 1f, 0f to hex("#4a4845"), .5f to hex("#1f1e1c"), 1f to hex("#0f0f0e"))))
             drawPath(block, stroke(white(.18f), .18f))
             screw(cx, 8f, 1.25f, if (dir > 0) 15f else 58f)
-            // the left plate's lettering sits a little higher, to leave the eject button its room
-            engrave(if (dir > 0) "AUTO REVERSE" else "STEREO CASSETTE DECK", cx, if (dir > 0) 18.5f else 21f, 1.55f)
+            engrave(if (dir > 0) "AUTO REVERSE" else "STEREO CASSETTE DECK", cx, 21f, 1.55f)
         }
-        ejectAt?.let { (x, y) -> ejectButton(x, y, (side / 2 - .3f).coerceAtMost(3f) / 2.3f) }
+        ejectAt?.let { (x, y) -> ejectButton(x, y, (side * FURNITURE_IN).coerceAtMost(2.3f) / 2.3f) }
     }
 
     /** The eject button: a screw like the cassette's two buttons, on an amber washer with the eject sign cut in its head. */
@@ -330,5 +330,7 @@ class DeckRenderer(private val vw: Float, private val vh: Float, private val pxP
     private companion object {
         val LAMP_BARS = floatArrayOf(44.4f, 55.2f)
         const val EJECT_Y = 30.6f
+        /** How far out from the cassette's pocket the side plates' screws, lettering and button sit, of the plate's width. */
+        const val FURNITURE_IN = .31f
     }
 }
