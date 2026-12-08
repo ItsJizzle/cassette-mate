@@ -25,7 +25,7 @@ The bands, albums and covers in these pictures are made up. Every screen is draw
 
 ## Status
 
-The current release is **0.6.5** (see [Releases](https://github.com/ItsJizzle/cassette-mate/releases)).
+The current release is **0.7.0** (see [Releases](https://github.com/ItsJizzle/cassette-mate/releases)).
 
 | Phase | What | State |
 | --- | --- | --- |
@@ -37,12 +37,11 @@ The current release is **0.6.5** (see [Releases](https://github.com/ItsJizzle/ca
 | 5 | Artwork hunting, band logos, genre fonts, Namida playlists | done (0.5.0) |
 | 6 | Made-up cassette fronts for albums with no scan | done (0.6.0) |
 
-Since 0.6.0: media keys on the deck, a library button, smoother case and tape loading, a more real-looking cassette (paper labels, wound tape, moulded plastic), and a new app icon you can pick from 21 in Settings.
+**0.6.1 to 0.6.5** added media keys on the deck, a library button, smoother case and tape loading, a more real-looking cassette (paper labels, wound tape, moulded plastic), and a new app icon you can pick from 21 in Settings.
 
-On `main` and not in a release yet: a new titanium deck with a lamp behind the tape, the eject button and its animation,
-artist drawers with their own heading, a clear pocket in the case, an upright volume bar, a library that fills at once, and
-eight new photo-real player lids (Sport ’89 and Metal ’02 have made way for them). The showcase above and **Using it**
-below describe `main`.
+**0.7.0** added a titanium deck with a lamp behind the tape, the eject button and its animation, artist drawers with
+their own heading, a clear pocket in the case, an upright volume bar, a library that fills at once and eight new
+photo-real player lids (Sport ’89 and Metal ’02 made way for them). See `release-notes/v0.7.0.md`.
 
 ## Using it
 
@@ -107,8 +106,8 @@ Eight of the player lids are pictures in `app/src/main/assets/lids`, made on a M
 only reads them.
 
 GitHub Actions (`.github/workflows/build.yml`) runs the unit tests and builds a signed APK on every push to `main`
-(look under the run's *Artifacts*). Pushing a tag such as `v0.6.4` also publishes a Release with the APK and the
-notes from `release-notes/v0.6.4.md`. The tests run under Robolectric, whose Android jars come through Gradle and
+(look under the run's *Artifacts*). Pushing a tag such as `v0.7.0` also publishes a Release with the APK and the
+notes from `release-notes/v0.7.0.md`. The tests run under Robolectric, whose Android jars come through Gradle and
 are cached between runs (see `app/build.gradle.kts`).
 
 The signing key is a PKCS#12 file kept **outside** the repo. GitHub only holds it as three Actions secrets:
