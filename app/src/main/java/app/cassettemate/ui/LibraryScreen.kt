@@ -91,7 +91,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import app.cassettemate.cassette.Fonts
 import app.cassettemate.library.Album
-import app.cassettemate.library.AlbumArt
 import app.cassettemate.library.Artist
 import app.cassettemate.library.Library
 import app.cassettemate.library.LibraryStore
@@ -533,7 +532,7 @@ private fun RackHead(name: String, artist: Artist?, st: OrgStyle, rowH: Float, u
     val ctx = LocalContext.current
     val hsN by HuntSettings.changes.collectAsState()
     val fcN by Finds.changes.collectAsState()
-    val pic by produceState<Bitmap?>(null, name, fcN) { value = withContext(Dispatchers.IO) { artist?.let { AlbumArt.artist(it, 160) } } }
+    val pic by produceState<Bitmap?>(null, name, fcN) { value = withContext(Dispatchers.IO) { artist?.let { Spines.artist(it) } } }
     val lettering by produceState(Lettering.cached(name), name, hsN, fcN) { value = withContext(Dispatchers.IO) { Lettering.load(ctx, name) } }
     Row(Modifier.fillMaxWidth().height(d(rowH)).padding(start = d(4 * u), bottom = d(8 * u)), verticalAlignment = Alignment.CenterVertically) {
         Box(
@@ -573,7 +572,7 @@ private fun ArtistCell(ar: Artist, st: OrgStyle, u: Float, onClick: () -> Unit) 
     val density = LocalDensity.current
     fun sp(px: Float) = with(density) { px.toSp() }
     fun d(px: Float) = with(density) { px.toDp() }
-    val pic by produceState<Bitmap?>(null, ar.name) { value = withContext(Dispatchers.IO) { AlbumArt.artist(ar, 400) } }
+    val pic by produceState<Bitmap?>(null, ar.name) { value = withContext(Dispatchers.IO) { Spines.artist(ar) } }
     Column(Modifier.clickable(onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             Modifier.fillMaxWidth().aspectRatio(1f).shadow(d(14 * u), CircleShape).clip(CircleShape).background(Color(0xFF2A2A2E))
@@ -592,9 +591,8 @@ private fun ArtistCell(ar: Artist, st: OrgStyle, u: Float, onClick: () -> Unit) 
 
 @Composable
 private fun WallTape(a: Album, onClick: () -> Unit) {
-    BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(app.cassettemate.cassette.Tape.W / app.cassettemate.cassette.Tape.H)) {
-        val w = constraints.maxWidth
-        val bmp by produceState<Bitmap?>(null, a.key, w) { value = withContext(Dispatchers.Default) { Spines.tape(a, w) } }
+    Box(Modifier.fillMaxWidth().aspectRatio(app.cassettemate.cassette.Tape.W / app.cassettemate.cassette.Tape.H)) {
+        val bmp by produceState<Bitmap?>(null, a.key) { value = withContext(Dispatchers.Default) { Spines.tape(a) } }
         val press = remember { MutableInteractionSource() }
         val pressed by press.collectIsPressedAsState()
         val sc by animateFloatAsState(if (pressed) .97f else 1f, tween(150), label = "tape")

@@ -40,7 +40,7 @@ The current release is **0.6.5** (see [Releases](https://github.com/ItsJizzle/ca
 Since 0.6.0: media keys on the deck, a library button, smoother case and tape loading, a more real-looking cassette (paper labels, wound tape, moulded plastic), and a new app icon you can pick from 21 in Settings.
 
 On `main` and not in a release yet: a new titanium deck with a lamp behind the tape, the eject button and its animation,
-artist drawers with their own heading, a clear pocket in the case and an upright volume bar. The showcase above and
+artist drawers with their own heading, a clear pocket in the case, an upright volume bar and a library that fills at once. The showcase above and
 **Using it** below describe `main`.
 
 ## Using it
@@ -61,6 +61,9 @@ artist drawers with their own heading, a clear pocket in the case and an upright
 - **Turned end for end:** the deck turns to match.
 - **Held upright:** the deck stays sideways, and a home bar appears on the player's real bottom edge. The volume
   buttons show an upright volume bar there too (drag along it, or keep pressing).
+- **Library pictures:** the app keeps small copies of spines, wall tapes and artist pictures in its own storage
+  (about 70 KB an album), made in the background when new music turns up, so the rack fills at once. Change a
+  cover and its copy is made again.
 - **Tape motion:** the playing tape is redrawn 30 times a second, to go easy on the battery. The menu's settings
   can set it to 60 for slightly smoother reels.
 

@@ -6,11 +6,13 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Typeface
 import android.util.LruCache
+import app.cassettemate.hunt.Find
 import app.cassettemate.hunt.Finds
 import app.cassettemate.hunt.HuntSettings
 import app.cassettemate.hunt.Hunter
 import app.cassettemate.hunt.Kind
 import app.cassettemate.hunt.artistKey
+import app.cassettemate.library.AlbumArt
 import app.cassettemate.library.Artist
 import app.cassettemate.library.LibraryStore
 import java.io.File
@@ -95,22 +97,16 @@ object Lettering {
         cache.get(key)?.let { return it }
         val app = ctx.applicationContext
         appCtx = app
-        Finds.init(app)
-        val k = artistKey(name)
-        val ar: Artist? = LibraryStore.get(app).library.value.artists.firstOrNull { artistKey(it.name) == k }
-        // the logo: the user's own file, then one found online
-        val own = ar?.let { Hunter.localLogo(it) }
-        val found = if (own == null) Finds.find(Kind.LOGO, k) else null
+        val from = inputs(app, name)
+        val own = from.own; val found = from.found; val genre = from.genre; val chosen = from.chosen
         val decoded = (own?.path ?: found?.file)?.let { decodeLogo(it) }
         // only a wordmark can stand in for the name: a near-square symbol (a monogram, an emblem) would leave the
         // spine and label without the band's name, so those get lettered instead
         val logo = decoded?.takeIf { isWordmark(it.width, it.height) }
         val logoSource = when { logo == null -> null; own != null -> "folder: ${own.name}"; else -> "online: ${found?.source}" }
         // the font: chosen by hand, else from the genre tag, else TheAudioDB's genre, else the default
-        val genre = ar?.albums?.firstNotNullOfOrNull { it.genre } ?: Finds.get(Kind.PHOTO, k)?.genre
-        val chosen = HuntSettings.font(app, k)?.let { runCatching { Letterface.valueOf(it) }.getOrNull() }
         val byGenre = GenreFonts.forGenre(genre)
-        val fallback = HuntSettings.defaultFont(app)?.let { runCatching { Letterface.valueOf(it) }.getOrNull() } ?: Letterface.BARLOW
+        val fallback = from.fallback
         val (face, why) = when {
             chosen != null -> chosen to "chosen"
             byGenre != null -> byGenre to "genre: $genre"
@@ -118,6 +114,29 @@ object Lettering {
         }.let { (f, w) -> f to (if (decoded != null && logo == null) "$w; their logo is a symbol, not the name" else w) }
         return ArtistLettering(logo, logoSource, face, why, genre).also { cache.put(key, it) }
     }
+
+    /** What a band's lettering is made from. */
+    private class Inputs(val own: File?, val found: Find?, val genre: String?, val chosen: Letterface?, val fallback: Letterface)
+
+    private fun inputs(app: Context, name: String): Inputs {
+        Finds.init(app)
+        val k = artistKey(name)
+        val ar: Artist? = LibraryStore.get(app).library.value.artists.firstOrNull { artistKey(it.name) == k }
+        // the logo: the user's own file, then one found online
+        val own = ar?.let { Hunter.localLogo(it) }
+        val found = if (own == null) Finds.find(Kind.LOGO, k) else null
+        val genre = ar?.albums?.firstNotNullOfOrNull { it.genre } ?: Finds.get(Kind.PHOTO, k)?.genre
+        fun face(n: String?) = n?.let { runCatching { Letterface.valueOf(it) }.getOrNull() }
+        return Inputs(own, found, genre, face(HuntSettings.font(app, k)), face(HuntSettings.defaultFont(app)) ?: Letterface.BARLOW)
+    }
+
+    /** A stamp of what [load] would make for [name]: for saved pictures with the lettering on them. Blocking. */
+    fun stamp(name: String): String = appCtx?.let { app ->
+        with(inputs(app, name)) {
+            val logo = (own?.path ?: found?.file)?.takeUnless { Finds.isIgnored(it) }?.let { AlbumArt.stamp(File(it)) }
+            "$logo|$genre|$chosen|$fallback"
+        }
+    }.orEmpty()
 
     /** True for a logo that spells out the name (wide), false for a symbol (roughly square or tall). */
     fun isWordmark(w: Int, h: Int) = h > 0 && w >= h * 1.8f

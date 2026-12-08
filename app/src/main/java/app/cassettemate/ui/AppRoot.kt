@@ -1,5 +1,9 @@
 package app.cassettemate.ui
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import app.cassettemate.hunt.HuntSettings
+import app.cassettemate.hunt.Finds
 import androidx.compose.ui.graphics.CompositingStrategy
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.first
@@ -118,6 +122,14 @@ fun AppRoot(watcher: SessionWatcher) {
         }
         // scan (or report the missing permission) and wake the own player, which puts back last time's album, paused
         LaunchedEffect(Unit) { store.refresh(); if (canRead) OwnPlayer.connect(ctx) }
+        // The library's pictures are made ahead of being looked at: after the scan, and again when new art is found or
+        // a lettering choice changes. The pause lets the deck get on screen first, and bursts of changes settle.
+        val found by Finds.changes.collectAsState()
+        val lettered by HuntSettings.changes.collectAsState()
+        LaunchedEffect(library, found, lettered) {
+            delay(2500)
+            withContext(Dispatchers.IO) { Spines.makeAhead(library) }
+        }
         // 0 = the cassette player (full screen), 1 = plain viewer, 2 = diagnostics
         var tab by rememberSaveable { mutableIntStateOf(0) }
         var libOpen by rememberSaveable { mutableStateOf(false) }

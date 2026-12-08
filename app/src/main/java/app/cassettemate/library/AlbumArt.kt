@@ -56,6 +56,27 @@ object AlbumArt {
      */
     fun full(album: Album): Bitmap? = synchronized(decoding) { read(album, 3000).bitmap }
 
+    /**
+     * The cover read afresh from its source, no bigger than [maxPx], and not kept: for making a saved copy, which
+     * must show the picture that's there now. Blocking.
+     */
+    fun fresh(album: Album, maxPx: Int): Bitmap? = synchronized(decoding) { read(album, maxPx).bitmap }
+
+    /** A file as it stands: a different stamp once it's been changed or replaced. */
+    fun stamp(f: File) = "${f.path}:${f.length()}:${f.lastModified()}"
+
+    /** What the cover would be read from, as it stands. */
+    fun coverStamp(album: Album): String {
+        val sources = folderPictures(album.folder).ifEmpty {
+            listOfNotNull(album.tracks.firstOrNull()?.let { File(it.path) }, Finds.find(Kind.COVER, album.key)?.file?.let(::File))
+        }
+        return sources.joinToString("|") { stamp(it) }
+    }
+
+    /** What the artist's picture would be read from, as it stands. */
+    fun artistStamp(ar: Artist): String = (artistPicture(ar) ?: Finds.find(Kind.PHOTO, artistKey(ar.name))?.file?.let(::File))
+        ?.let { stamp(it) } ?: ar.albums.lastOrNull()?.let { coverStamp(it) }.orEmpty()
+
     private fun read(album: Album, maxPx: Int): Art =
         folderPictures(album.folder).firstNotNullOfOrNull { f ->
             decodeFile(f.path, maxPx)?.let { Art(it, Source.FOLDER, f.name) }
@@ -87,7 +108,7 @@ object AlbumArt {
         Finds.find(Kind.PHOTO, artistKey(ar.name))?.let { f ->
             synchronized(decoding) { decodeFile(f.file!!, maxPx) }?.let { return it to "online: ${f.source}" }
         }
-        return (ar.albums.lastOrNull()?.let { load(it, maxPx).bitmap }) to "album art"
+        return (ar.albums.lastOrNull()?.let { fresh(it, maxPx) }) to "album art"
     }
 
     /**

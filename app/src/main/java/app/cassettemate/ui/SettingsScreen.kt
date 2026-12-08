@@ -219,7 +219,7 @@ private fun ArtistRow(ar: Artist, open: Boolean, onOpen: () -> Unit) {
     val hs by HuntSettings.changes.collectAsState()
     val fc by Finds.changes.collectAsState()
     val lt by produceState<ArtistLettering?>(null, ar.name, hs, fc) { value = withContext(Dispatchers.IO) { Lettering.load(ctx, ar.name) } }
-    val photo by produceState<Bitmap?>(null, ar.name, fc) { value = withContext(Dispatchers.IO) { AlbumArt.artist(ar, 160) } }
+    val photo by produceState<Bitmap?>(null, ar.name, fc) { value = withContext(Dispatchers.IO) { Spines.artist(ar) } }
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Panel)) {
         Row(
             Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(10.dp),

@@ -76,6 +76,8 @@ class MainActivity : ComponentActivity() {
         app.cassettemate.cassette.DeckMotion.load(applicationContext)
         app.cassettemate.hunt.Finds.init(applicationContext)
         app.cassettemate.cassette.Lettering.init(applicationContext)
+        app.cassettemate.library.SavedPictures.init(applicationContext)
+        resources.displayMetrics.let { app.cassettemate.ui.Spines.sizeFor(minOf(it.widthPixels, it.heightPixels)) }
         devOrientation()
         devPlayer()
         watcher = SessionWatcher(applicationContext)

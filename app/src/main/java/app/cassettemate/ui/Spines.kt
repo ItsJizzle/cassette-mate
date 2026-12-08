@@ -2,6 +2,7 @@ package app.cassettemate.ui
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.util.Log
 import android.util.LruCache
 import app.cassettemate.cassette.CassetteLook
 import app.cassettemate.cassette.CassetteRenderer
@@ -20,6 +21,12 @@ import app.cassettemate.hunt.Finds
 import app.cassettemate.hunt.HuntSettings
 import app.cassettemate.library.Album
 import app.cassettemate.library.AlbumArt
+import app.cassettemate.library.Artist
+import app.cassettemate.library.Library
+import app.cassettemate.library.SavedPictures
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 
 /** A spine's colours, from its album's art (as the mock-up's spineCols): the dominant colour, an accent that reads on it, and text. */
 data class SpineColours(val bg: Int, val acc: Int, val fg: Int)
@@ -45,8 +52,8 @@ object Spines {
     /** Blocking: call off the main thread. */
     fun load(a: Album): SpineData {
         cache.get(a.key)?.let { return it }
-        val art = AlbumArt.load(a, 320).bitmap
-        val d = SpineData(art, art?.let { coloursFrom(it) } ?: plain)
+        val (art, colours) = spineCopy(a)
+        val d = SpineData(art, colours ?: plain)
         if (art != null) { cache.put(a.key, d); colourCache.put(a.key, d.colours) }   // no art yet may be a read that failed: try again next time
         return d
     }
@@ -66,24 +73,97 @@ object Spines {
 
     private fun soft(b: Bitmap) = if (b.config == Bitmap.Config.HARDWARE) b.copy(Bitmap.Config.ARGB_8888, false) else b
 
-    /** A small cassette for the Tapes wall, [w] pixels wide, drawn with the same renderer as the player. Blocking. */
-    fun tape(a: Album, w: Int): Bitmap {
-        val key = "${a.key}@$w@${Finds.changes.value}@${HuntSettings.changes.value}@${app.cassettemate.cassette.Finish.level}"
+    /** A small cassette for the Tapes wall, drawn with the same renderer as the player. Blocking. */
+    fun tape(a: Album): Bitmap {
+        val key = "${a.key}@${Finds.changes.value}@${HuntSettings.changes.value}@${app.cassettemate.cassette.Finish.level}"
         tapes.get(key)?.let { return it }
-        val art = AlbumArt.load(a, 640).bitmap
+        val b = tapeCopy(a) { AlbumArt.fresh(a, TAPE_ART_PX) }
+        tapes.put(key, b)
+        return b
+    }
+
+    /** A badge for the Artists tab and the head of an artist's drawer. Blocking. */
+    fun artist(ar: Artist): Bitmap? = SavedPictures.get(badgeOf(ar), AlbumArt.artistStamp(ar)) { AlbumArt.artist(ar, BADGE_PX) }
+
+    /**
+     * Makes and saves whatever copies the library hasn't got yet, so they're ready before they're looked at, and
+     * throws out those of music that's gone. Nothing is kept in memory. Gives way between albums, so it can be stopped.
+     */
+    suspend fun makeAhead(lib: Library) {
+        if (lib.albums.isEmpty()) return
+        val t0 = System.currentTimeMillis()
+        var made = 0
+        for (a in lib.albums) {
+            currentCoroutineContext().ensureActive()
+            if (SavedPictures.has(spineOf(a), spineStamp(a)) && SavedPictures.has(tapeOf(a), tapeStamp(a))) continue
+            // an album that can't be done is left for when it's looked at
+            runCatching {
+                spineCopy(a)
+                tapeCopy(a) { AlbumArt.fresh(a, TAPE_ART_PX) }
+                made++
+            }.onFailure { Log.w("CM.Pictures", "couldn't make the pictures for ${a.title}", it) }
+            delay(20)   // let anything on screen that's waiting for a cover go first
+        }
+        for (ar in lib.artists) {
+            currentCoroutineContext().ensureActive()
+            if (SavedPictures.has(badgeOf(ar), AlbumArt.artistStamp(ar))) continue
+            runCatching { artist(ar); made++ }.onFailure { Log.w("CM.Pictures", "couldn't make ${ar.name}'s badge", it) }
+            delay(20)
+        }
+        SavedPictures.keepOnly(lib.albums.flatMap { listOf(spineOf(it), tapeOf(it)) } + lib.artists.map { badgeOf(it) })
+        if (made > 0) Log.i("CM.Pictures", "made pictures for $made albums and artists in ${System.currentTimeMillis() - t0} ms")
+    }
+
+    /** How wide the wall's cassettes are drawn, for a screen whose short side is [short] pixels: as shown on its side. */
+    fun sizeFor(short: Int) { tapePx = short * 400 / 750 }
+    private var tapePx = 400
+
+    private const val SPINE_PX = 320
+    private const val TAPE_ART_PX = 640
+    private const val BADGE_PX = 400
+
+    private fun spineOf(a: Album) = "spine|${a.key}"
+    private fun tapeOf(a: Album) = "tape|${a.key}"
+    private fun badgeOf(ar: Artist) = "artist|${ar.name.lowercase()}"
+
+    private fun spineStamp(a: Album) = "1|" + AlbumArt.coverStamp(a)
+
+    /**
+     * A spine's picture and its colours. The colours are worked out from the cover itself and noted with the copy:
+     * taken from the squeezed copy, close calls between two colours can fall the other way.
+     */
+    private fun spineCopy(a: Album): Pair<Bitmap?, SpineColours?> {
+        val of = spineOf(a)
+        val stamp = spineStamp(a)
+        val art = SavedPictures.get(of, stamp) {
+            AlbumArt.fresh(a, SPINE_PX)?.also { val c = coloursFrom(it); SavedPictures.note(of, stamp, "${c.bg} ${c.acc} ${c.fg}") }
+        } ?: return null to null
+        val noted = SavedPictures.note(of, stamp)?.split(' ')?.mapNotNull { it.toIntOrNull() }?.takeIf { it.size == 3 }
+        return art to (noted?.let { SpineColours(it[0], it[1], it[2]) } ?: coloursFrom(art))
+    }
+
+    /** Everything that shows on a wall cassette: change any of it and it's drawn again. */
+    private fun tapeStamp(a: Album) = listOf(
+        AlbumArt.coverStamp(a), a.tracks.first().title, a.artist, a.title, a.year, a.tracks.size, Lettering.stamp(a.artist),
+        app.cassettemate.cassette.Finish.level, tapePx, SavedPictures.drawnBy,
+    ).joinToString("|")
+
+    private fun tapeCopy(a: Album, art: () -> Bitmap?): Bitmap = SavedPictures.get(tapeOf(a), tapeStamp(a)) { drawTape(a, art()) }!!
+
+    private fun drawTape(a: Album, art: Bitmap?): Bitmap {
         val text = LabelText(a.tracks.first().title, a.artist, a.title, a.year?.toString() ?: "", 'A', 1, a.tracks.size, "Cassette Mate")
             .lettered(Lettering.load(a.artist))
         val look = CassetteLook.from(art, text, LabelLayout.ART_SMART)
-        val s = w / Tape.W
+        val s = tapePx / Tape.W
         val r = CassetteRenderer(look, s)
-        val b = Bitmap.createBitmap(w, (Tape.H * s).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+        val b = Bitmap.createBitmap(tapePx, (Tape.H * s).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
         val c = Canvas(b)
         c.scale(s, s)
         r.draw(c, 0L, 1L, 0L, p = .35f)
         r.release()
-        tapes.put(key, b)
         return b
     }
+
 }
 
 /** The label's band name in the band's own logo or genre lettering (as it stood when [lt] was loaded). */
