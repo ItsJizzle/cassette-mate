@@ -52,7 +52,8 @@ class RenderShots {
         r.draw(c, at, 240_000, 0, withBack = false)
         val (left, right) = Tape.reelAngles(at, 240_000)
         d.drawOver(c, 1f, left, right)
-        if (lid != null) app.cassettemate.cassette.LidRenderer(lid, fw / s, fh / s, s).draw(c, lidDeg, 2600f * (minOf(wPx, hPx) / 750f) / s)
+        if (lid != null) app.cassettemate.cassette.LidRenderer(lid, fw / s, fh / s, s,
+            androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>().assets).draw(c, lidDeg, 2600f * (minOf(wPx, hPx) / 750f) / s)
         File(out, "$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
         if (wPx > hPx) sheet += b
         println("$name: ${look.shell.why}")
@@ -145,13 +146,13 @@ class RenderShots {
         writeSheet()
         for ((k, drop) in listOf(7f, 3.5f, 0f).withIndex())
             shot("head-$k", art, LabelText("Head rising", "Children of Bodom", "Are You Dead Yet?", "2005"), LabelLayout.CLASSIC, headDrop = drop)
-        // the five lids, shut, part open and nearly away
+        // every lid, shut and part open, then one nearly away and one upright
         sheet.clear()
         val lidArt = BitmapFactory.decodeFile(files[3].absolutePath)
         for (k in app.cassettemate.cassette.LidKind.entries) for (deg in listOf(0f, -55f))
             shot("lid-${k.name.lowercase()}-${-deg.toInt()}", lidArt, LabelText("Under the lid", "Northlane", "Alien", "2019"), LabelLayout.CLASSIC, lid = k, lidDeg = deg)
-        shot("lid-sport-95", lidArt, LabelText("Under the lid", "Northlane", "Alien", "2019"), LabelLayout.CLASSIC, lid = app.cassettemate.cassette.LidKind.SPORT, lidDeg = -95f)
-        shot("lid-sport-upright", lidArt, LabelText("Under the lid", "Northlane", "Alien", "2019"), LabelLayout.CLASSIC, wPx = 750, hPx = 1334, lid = app.cassettemate.cassette.LidKind.SPORT)
+        shot("lid-splash-95", lidArt, LabelText("Under the lid", "Northlane", "Alien", "2019"), LabelLayout.CLASSIC, lid = app.cassettemate.cassette.LidKind.SPLASH, lidDeg = -95f)
+        shot("lid-splash-upright", lidArt, LabelText("Under the lid", "Northlane", "Alien", "2019"), LabelLayout.CLASSIC, wPx = 750, hPx = 1334, lid = app.cassettemate.cassette.LidKind.SPLASH)
         writeSheet("lids")
         // every cover's shell pick, to compare with the mock-up's
         File(out, "picks.txt").printWriter().use { w ->

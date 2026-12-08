@@ -290,10 +290,13 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
         }
         val ui = remember { ctx.getSharedPreferences("ui", Context.MODE_PRIVATE) }
         var keyStyle by remember { mutableStateOf(KeyStyle.entries.getOrElse(ui.getInt("keys", 0)) { KeyStyle.DECK }) }
-        var lid by remember { mutableIntStateOf(ui.getInt("lid", 0).coerceIn(0, LIDS.size - 1)) }
+        // 0 is no lid, then the lids in order; saved by name, so it stays the same lid when they change
+        var lid by remember {
+            mutableIntStateOf(LidKind.saved(ui.getString("lidName", null), ui.getInt("lid", 0))?.let { it.ordinal + 1 } ?: 0)
+        }
         // the lid on the player: stays drawn while it swings away after being turned off
         var lidShown by remember { mutableStateOf(LidKind.entries.getOrNull(lid - 1)) }
-        val lidR = remember(lidShown, fw, fh, s) { lidShown?.let { LidRenderer(it, fw / s, fh / s, s) } }
+        val lidR = remember(lidShown, fw, fh, s) { lidShown?.let { LidRenderer(it, fw / s, fh / s, s, ctx.assets) } }
         DisposableEffect(lidR) { onDispose { lidR?.release() } }
         var lidOpen by remember { mutableStateOf(false) }
         val lidA = remember { Animatable(0f) }          // 0 shut, 1 swung right open
@@ -354,8 +357,8 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
         }
         fun nextLid() {
             lid = (lid + 1) % LIDS.size
-            ui.edit().putInt("lid", lid).apply()
             val k = LidKind.entries.getOrNull(lid - 1)
+            ui.edit().putString("lidName", k?.name ?: "").apply()
             if (k == null) {
                 // off: the old lid swings open and goes
                 setLidOpen(true)

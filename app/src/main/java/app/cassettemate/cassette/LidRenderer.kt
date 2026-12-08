@@ -1,13 +1,14 @@
 package app.cassettemate.cassette
 
+import android.content.res.AssetManager
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.BitmapShader
 import android.graphics.BlendMode
 import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
@@ -18,17 +19,34 @@ import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-/** The player lids: five doors in the spirit of 80s, 90s and early-00s personal players. Original designs, no real brands. */
-enum class LidKind(val title: String) {
-    SPORT("Sport ’89"), SLIM("Slim ’84"), STRIPE("Stripe ’86"), CLEAR("Clear ’97"), METAL("Metal ’02");
+/**
+ * The player lids, oldest first: doors in the spirit of 80s and 90s personal players, with our own names on them.
+ * Most are [picture]s lit ahead of time (assets/lids, made by tools/lids); the rest are drawn here.
+ */
+enum class LidKind(val title: String, val picture: String? = null) {
+    SILVER("Silver ’83", "silver"), CREAM("Cream ’84", "cream"), SLIM("Slim ’84"), RED("Red ’85", "red"),
+    STRIPE("Stripe ’86"), BLACK("Black ’89", "black"), SPLASH("Splash ’90", "splash"), SPORTS("Sports ’91", "sports"),
+    CURVE("Curve ’96", "curve"), CLEAR("Clear ’97"), SLOT("Slot ’98", "slot");
+
+    companion object {
+        /**
+         * The saved choice, or null for no lid: [name] if it has been saved by name, otherwise the [number] earlier
+         * versions saved (0 off, then Sport, Slim, Stripe, Clear, Metal; the two that are gone get their nearest).
+         */
+        fun saved(name: String?, number: Int): LidKind? =
+            if (name != null) entries.find { it.name == name }
+            else listOf(null, SPLASH, SLIM, STRIPE, CLEAR, SLOT).getOrNull(number)
+    }
 }
 
 /**
  * A lid over the whole player face, hinged along the cassette's bottom edge (the side its openings face), with a
  * window onto the cassette. Drawn in the cassette's millimetres like the deck ([vw] × [vh], centred on the
- * cassette), baked once (front and inside), then swung each frame with a perspective map of its four corners.
+ * cassette), baked or loaded once (front and inside), then swung each frame with a perspective map of its four corners.
  */
-class LidRenderer(val kind: LidKind, private val vw: Float, private val vh: Float, private val pxPerMm: Float) {
+class LidRenderer(
+    val kind: LidKind, private val vw: Float, private val vh: Float, private val pxPerMm: Float, assets: AssetManager,
+) {
     private val x0 = W / 2 - vw / 2
     private val y0 = H / 2 - vh / 2
     private val x1 = x0 + vw
@@ -49,11 +67,14 @@ class LidRenderer(val kind: LidKind, private val vw: Float, private val vh: Floa
 
     private val wPx = ceil(vw * pxPerMm).toInt().coerceAtLeast(1)
     private val hPx = ceil(vh * pxPerMm).toInt().coerceAtLeast(1)
-    private val front: Bitmap = bake { drawFront() }
+    private val front: Bitmap = kind.picture?.let { name ->
+        // its own size, whatever the screen's: the corner map in [draw] stretches it over the door
+        assets.open("lids/$name.webp").use { BitmapFactory.decodeStream(it) }.apply { density = Bitmap.DENSITY_NONE }
+    } ?: bake { drawFront() }
     private val back: Bitmap = bake { drawInside() }
     private val bmpPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
     private val m = Matrix()
-    private val src = floatArrayOf(0f, 0f, wPx.toFloat(), 0f, wPx.toFloat(), hPx.toFloat(), 0f, hPx.toFloat())
+    private val src = FloatArray(8)
     private val dst = FloatArray(8)
 
     fun release() { front.recycle(); back.recycle() }
@@ -84,6 +105,8 @@ class LidRenderer(val kind: LidKind, private val vw: Float, private val vh: Floa
         } else {          // past upright: the inside of the door
             bmp = back; put(0, x0, y1); put(2, x1, y1); put(4, x1, y0); put(6, x0, y0)
         }
+        val bw = bmp.width.toFloat(); val bh = bmp.height.toFloat()
+        src[2] = bw; src[4] = bw; src[5] = bh; src[7] = bh
         m.setPolyToPoly(src, 0, dst, 0, 4)
         val s = c.save()
         c.concat(m)
@@ -137,18 +160,11 @@ class LidRenderer(val kind: LidKind, private val vw: Float, private val vh: Floa
         txt(t, x, y, size, colour, anchor = anchor, ls = ls)
     }
 
-    private fun Canvas.screw(x: Float, y: Float, r: Float = 1.1f, hexHead: Boolean = false) = at(x, y) {
+    private fun Canvas.screw(x: Float, y: Float, r: Float) = at(x, y) {
         drawCircle(0f, 0f, r * 1.45f, fill(black(.35f)))
         drawCircle(0f, 0f, r, fill(radBox(0f, 0f, r, .35f, .3f, .5f, 0f to hex("#f2f3f4"), .6f to hex("#9a9da0"), 1f to hex("#505255"))))
         drawCircle(0f, 0f, r, stroke(black(.55f), .08f))
-        if (hexHead) {
-            drawPath(Path().apply {
-                moveTo(r * .5f, 0f); lineTo(r * .25f, r * .43f); lineTo(-r * .25f, r * .43f)
-                lineTo(-r * .5f, 0f); lineTo(-r * .25f, -r * .43f); lineTo(r * .25f, -r * .43f); close()
-            }, fill(hex("#26272a")))
-        } else {
-            stroke(hex("#2a2b2e"), r * .22f).round().let { drawLine(-r * .6f, 0f, r * .6f, 0f, it); drawLine(0f, -r * .6f, 0f, r * .6f, it) }
-        }
+        stroke(hex("#2a2b2e"), r * .22f).round().let { drawLine(-r * .6f, 0f, r * .6f, 0f, it); drawLine(0f, -r * .6f, 0f, r * .6f, it) }
     }
 
     private fun Canvas.ridges(x: Float, y: Float, w: Float, h: Float, n: Int, col: Int = black(.45f), hi: Int = white(.3f)) {
@@ -160,16 +176,8 @@ class LidRenderer(val kind: LidKind, private val vw: Float, private val vh: Floa
         }
     }
 
-    /** An SVG radial gradient in bounding-box units over a non-square box: an ellipse. */
-    private fun radBB(l: Float, t: Float, w: Float, h: Float, fx: Float, fy: Float, fr: Float, vararg stops: Pair<Float, Int>): Shader =
-        RadialGradient(0f, 0f, 1f, stops.map { it.second }.toIntArray(), stops.map { it.first }.toFloatArray(), Shader.TileMode.CLAMP).apply {
-            setLocalMatrix(Matrix().apply { setScale(fr * w, fr * h); postTranslate(l + fx * w, t + fy * h) })
-        }
-
     private fun chrome(l: Float, t: Float, w: Float, h: Float) = linBox(l, t, w, h, 0f, 0f, 1f, 1f,
         0f to hex("#fafbfc"), .35f to hex("#8d939a"), .55f to hex("#eef1f4"), 1f to hex("#5a5f66"))
-
-    private fun rubber(l: Float, t: Float, w: Float, h: Float) = radBB(l, t, w, h, .4f, .2f, 1f, 0f to hex("#55575c"), 1f to hex("#26272a"))
 
     /** Brushed metal running across, as a multiplied texture. */
     private fun brushAcross(alpha: Float) = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
@@ -182,35 +190,22 @@ class LidRenderer(val kind: LidKind, private val vw: Float, private val vh: Floa
 
     private fun Canvas.speck(alpha: Float) = drawRect(x0, y0, x1, y1, pattern(Tiles.speck, 2.2f, BlendMode.OVERLAY, alpha))
 
-    private fun ellipse(cx: Float, cy: Float, rx: Float, ry: Float) =
-        Path().apply { addOval(RectF(cx - rx, cy - ry, cx + rx, cy + ry), Path.Direction.CW) }
+    /** A picture lid: only its latch and tab to know, the latch given as the picture has it, on the R4's screen. */
+    private fun pictured(tab: Int, l: Float, t: Float, r: Float, b: Float): Design {
+        fun x(v: Float) = W / 2 + (v - W / 2) * vw / PICTURE_W
+        fun y(v: Float) = H / 2 + (v - H / 2) * vh / PICTURE_H
+        return Design(Path(), 0, 0f, tab, RectF(x(l), y(t), x(r), y(b)), {}, {})
+    }
 
     private fun design(): Design = when (kind) {
-        // late-80s sports player: canary-yellow body, grey rubber bumper and window gasket, hex screws, a chunky rubber OPEN slide
-        LidKind.SPORT -> Design(rr(14f, 13.4f, 72.4f, 27.6f, 7f), hex("#2a2a20"), .06f, hex("#f2c200"), RectF(73f, 52f, 94f, 59.4f),
-            body = {
-                drawRect(x0, y0, x1, y1, fill(linBox(x0, y0, vw, vh, 0f, 0f, .3f, 1f, 0f to hex("#ffe04a"), .55f to hex("#ffcc12"), 1f to hex("#f0b400"))))
-                speck(.2f)
-                for (i in 0..5) {
-                    drawLine(5f, 50.6f + i * 1.75f, 25f, 50.6f + i * 1.75f, stroke(rgba(120, 80, 0, .45f), .55f).round())
-                    drawLine(5f, 51f + i * 1.75f, 25f, 51f + i * 1.75f, stroke(white(.45f), .22f).round())
-                }
-                txt("SPORTS", 30.3f, 61.2f, 8f, white(.5f), 900, ls = .6f, italic = true)
-                txt("SPORTS", 30f, 60.9f, 8f, rgba(140, 92, 0, .55f), 900, ls = .6f, italic = true)
-                txt("WATER RESISTANT · AUTO REVERSE", 30.4f, 50.4f, 1.55f, rgba(90, 60, 0, .75f), ls = .42f)
-            },
-            over = {
-                drawPath(rr(12.7f, 12.1f, 75f, 30.2f, 8.2f), stroke(rubber(12.7f, 12.1f, 75f, 30.2f), 2.6f))
-                drawPath(rr(11.5f, 10.9f, 77.4f, 32.6f, 9.2f), stroke(white(.18f), .16f))
-                drawPath(door, stroke(rubber(x0, y0, vw, vh), 3.6f))
-                drawPath(rr(x0 + 2.7f, y0 + 2.7f, vw - 5.4f, vh - 5.4f, 2.4f), stroke(white(.22f), .14f))
-                screw(8f, 8.2f, 1.15f, true); screw(92.4f, 8.2f, 1.15f, true); screw(8f, 46.6f, 1.15f, true); screw(92.4f, 46.6f, 1.15f, true)
-                drawPath(rr(73f, 52f, 21f, 7.4f, 3.7f), fill(rubber(73f, 52f, 21f, 7.4f)))
-                drawPath(rr(73f, 52f, 21f, 7.4f, 3.7f), stroke(black(.6f), .12f))
-                drawPath(rr(73.3f, 52.25f, 20.4f, 3f, 1.5f), fill(white(.1f)))
-                ridges(76f, 52f, 9f, 7.4f, 5, black(.6f), white(.18f))
-                txt("OPEN ▸", 89.4f, 56.8f, 1.9f, hex("#f3c200"), anchor = Anchor.MIDDLE, ls = .25f)
-            })
+        LidKind.SILVER -> pictured(hex("#c4bfb2"), 1.6f, 50.6f, 19.4f, 55.8f)
+        LidKind.CREAM -> pictured(hex("#e6e0ce"), 96f, 3f, 104f, 7.2f)
+        LidKind.RED -> pictured(hex("#cf2418"), 6f, 57.6f, 22f, 62.8f)
+        LidKind.BLACK -> pictured(hex("#8d9096"), -5f, 60.2f, 11f, 64.2f)
+        LidKind.SPLASH -> pictured(hex("#f2b705"), 90.9f, 53f, 105.3f, 62.6f)
+        LidKind.SPORTS -> pictured(hex("#f2b705"), 13f, 3.2f, 30f, 7.6f)
+        LidKind.CURVE -> pictured(hex("#8a8d91"), 99f, 15f, 107f, 37f)
+        LidKind.SLOT -> pictured(hex("#b9b8b4"), 86.4f, 6.2f, 104.2f, 11.6f)
 
         // mid-80s slim player: brushed aluminium, black pinstripes, a slim smoked window over the reels, a tiny slide latch
         LidKind.SLIM -> Design(rr(16.4f, 19.2f, 67.6f, 16f, 8f), hex("#18202a"), .42f, hex("#c9ccd0"), RectF(80f, 1.6f, 93.4f, 6.4f),
@@ -278,28 +273,9 @@ class LidRenderer(val kind: LidKind, private val vw: Float, private val vh: Floa
                 ridges(x1 - 17f, y1 - 8.6f, 11f, 5f, 5, black(.35f), white(.4f))
                 txt("OPEN", x1 - 11.5f, y1 - 9.6f, 1.4f, white(.7f), anchor = Anchor.MIDDLE, ls = .3f)
             })
-
-        // early-00s: pearly silver-blue metal, a deep-blue swoosh panel, an oval chrome-ringed window, small badges
-        LidKind.METAL -> Design(ellipse(50.2f, 27.2f, 36f, 14f), hex("#163866"), .2f, hex("#9fb0c4"), RectF(87f, 49f, 97f, 57.6f),
-            body = {
-                drawRect(x0, y0, x1, y1, fill(linBox(x0, y0, vw, vh, 0f, 0f, 1f, 1f,
-                    0f to hex("#e6ecf2"), .45f to hex("#b2c0cf"), .75f to hex("#8495ab"), 1f to hex("#c3cdd8"))))
-                speck(.18f)
-                val sw = Path().apply { moveTo(x1, y0); lineTo(80f, y0); cubicTo(93f, 16f, 82f, 42f, 99f, y1); lineTo(x1, y1); close() }
-                drawPath(sw, fill(linBox(80f, y0, x1 - 80f, vh, 0f, 0f, 1f, 1f, 0f to hex("#3a6cb0"), 1f to hex("#16325e"))))
-                drawPath(Path().apply { moveTo(80f, y0); cubicTo(93f, 16f, 82f, 42f, 99f, y1) }, stroke(white(.6f), .25f))
-                drawRect(x0, y0, x1, y1, fill(radBB(x0, y0, vw, vh, .35f, 0f, .7f, 0f to white(.55f), 1f to white(0f))))
-                txt("⟲ AUTO REVERSE", 12f, 51.6f, 1.7f, hex("#1d3a66"), ls = .45f)
-                drawPath(rr(12f, 54.2f, 17.6f, 3.8f, 1.9f), fill(hex("#1d3a66")))
-                txt("BASS BOOST", 20.8f, 56.8f, 1.7f, hex("#e8eef6"), anchor = Anchor.MIDDLE, ls = .4f)
-            },
-            over = {
-                drawPath(ellipse(50.2f, 27.2f, 36f, 14f), stroke(chrome(14.2f, 13.2f, 72f, 28f), 1.1f))
-                drawPath(ellipse(50.2f, 27.2f, 36.8f, 14.8f), stroke(black(.35f), .15f))
-                drawOval(RectF(87.4f, 51.9f, 96.6f, 57.3f), fill(chrome(87.4f, 51.9f, 9.2f, 5.4f)))
-                drawOval(RectF(87.4f, 51.9f, 96.6f, 57.3f), stroke(black(.45f), .1f))
-                drawOval(RectF(88.6f, 52.7f, 95.4f, 55.5f), fill(white(.35f)))
-                txt("OPEN", 92f, 50.6f, 1.5f, hex("#e8eef6"), anchor = Anchor.MIDDLE, ls = .35f)
-            })
     }
 }
+
+/** The screen the picture lids were made for (1334 × 750 at the R4's scale), in millimetres. */
+private const val PICTURE_W = 1334f / 11.172529f
+private const val PICTURE_H = 750f / 11.172529f

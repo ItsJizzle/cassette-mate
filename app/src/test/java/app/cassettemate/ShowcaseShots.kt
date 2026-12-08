@@ -269,7 +269,7 @@ class ShowcaseShots {
                 r.draw(this, pos, dur, 0L, withBack = false)
                 val (left, right) = Tape.reelAngles(pos, dur)
                 deck.drawOver(this, 1f, left, right)
-                if (lid != null) LidRenderer(lid, sw / s, sh / s, s).draw(this, lidDeg, 2600f / s)
+                if (lid != null) LidRenderer(lid, sw / s, sh / s, s, ctx.assets).draw(this, lidDeg, 2600f / s)
             }
         }
     }
@@ -430,19 +430,19 @@ class ShowcaseShots {
         return h
     }
 
-    private fun hero(b: Bitmap) = panel(1600, 1240) { c ->
+    private fun hero(b: Bitmap) = panel(1600, 1265) { c ->
         c.drawText("STEREO  PERSONAL  PLAYBACK  SYSTEM", 800f, 78f, type(headFace, 27f, amber, .35f, Paint.Align.CENTER))
         c.drawText("CASSETTE MATE", 800f, 222f, type(logoFace, 148f, cream, .02f, Paint.Align.CENTER))
         stripes(c, 14f, 1586f, 258f, 9f)
         c.drawText("EVERY ALBUM, A CASSETTE", 800f, 372f, type(headFace, 40f, cream, .28f, Paint.Align.CENTER))
         framed(c, b, 130f, 410f, 1340f)
         c.drawText(
-            "NO ADS   ■   NO ANALYTICS   ■   NO ACCOUNTS   ■   MADE FOR THE HiBy R4", 800f, 1214f,
+            "NO ADS   ■   NO ANALYTICS   ■   NO ACCOUNTS   ■   MADE FOR THE HiBy R4", 800f, 1220f,
             type(Fonts.cond(700), 34f, muted, .12f, Paint.Align.CENTER),
         )
     }
 
-    private fun anatomy(b: Bitmap) = panel(1600, 1230) { c ->
+    private fun anatomy(b: Bitmap) = panel(1600, 1250) { c ->
         header(c, 1, "THE DECK", "Everything is on the deck itself: screws that are buttons, and the tape")
         val x = 200f; val y = 380f; val w = 1200f
         framed(c, b, x, y, w)
@@ -491,7 +491,7 @@ class ShowcaseShots {
         }
     }
 
-    private fun rackPanel(r: Racks) = panel(1600, 2260) { c ->
+    private fun rackPanel(r: Racks) = panel(1600, 2300) { c ->
         header(c, 3, "THE RACK", "Your albums as spines, in four organisers")
         shot(c, r.albums, 50f, 200f, 1500f, "ALBUMS  ·  70s WOODGRAIN", "Each spine takes its colours from the cover, and its lettering from the genre")
         shot(c, r.drawer, 50f, 1190f, 728f, "ARTIST DRAWER", "One band's tapes, empty slots and all")
@@ -515,14 +515,14 @@ class ShowcaseShots {
         }
     }
 
-    private fun lidPanel(lids: List<Pair<String, Bitmap>>) = panel(1600, 1780) { c ->
-        header(c, 5, "PLAYER LIDS", "Five doors in the spirit of personal stereos, picked from the keys tray")
+    private fun lidPanel(lids: List<Pair<String, Bitmap>>) = panel(1600, 1650) { c ->
+        header(c, 5, "PLAYER LIDS", "Eleven doors in the spirit of personal stereos, picked from the keys tray")
         lids.forEachIndexed { i, (name, b) ->
-            val x = if (i % 2 == 0) 50f else 822f
-            val y = 200f + (i / 2) * 520f
-            val h = framed(c, b, x, y, 728f)
-            c.drawRect(x, y + h + 30, x + 14, y + h + 58, solid(bands[i % bands.size]))
-            c.drawText(name.uppercase(), x + 28, y + h + 54, type(headFace, 28f, cream, .1f))
+            val x = 50f + (i % 3) * 512f
+            val y = 200f + (i / 3) * 355f
+            val h = framed(c, b, x, y, 476f)
+            c.drawRect(x, y + h + 24, x + 12, y + h + 48, solid(bands[i % bands.size]))
+            c.drawText(name.uppercase(), x + 24, y + h + 45, type(headFace, 25f, cream, .1f))
         }
     }
 
@@ -540,7 +540,7 @@ class ShowcaseShots {
 
         save("01-hero", hero(playing(night, 0, .3f)))
         save("02-deck", anatomy(playing(dial, 1, .55f)))
-        save("03-eject", ejectPanel(listOf(playing(night, 2, .3f), ejecting(night, .36f), ejecting(night, .68f), ejecting(night, 1f))))
+        save("03-eject", ejectPanel(listOf(playing(night, 2, .3f), ejecting(night, .36f), ejecting(night, .61f), ejecting(night, 1f))))
         val screens = racks(dial)
         save("04-rack", rackPanel(screens))
 
@@ -556,7 +556,7 @@ class ShowcaseShots {
 
         val lidAlbum = album("Slow Motion Summer")
         val lids = LidKind.entries.map { it.title to playing(lidAlbum, 3, .4f, it) } +
-            ("Swinging open" to playing(lidAlbum, 3, .4f, LidKind.SPORT, -48f))
+            ("Swinging open" to playing(lidAlbum, 3, .4f, LidKind.SPLASH, -48f))
         save("06-lids", lidPanel(lids))
     }
 }

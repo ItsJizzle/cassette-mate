@@ -18,7 +18,7 @@ No ads, no analytics, no accounts. The code is public so the APK can be download
 
 ![The case: its front with the track list beside it, the lid open with the tape coming out, and the six made-up cassette fronts](docs/showcase/05-case.jpg)
 
-![The five player lids, and one swinging open](docs/showcase/06-lids.jpg)
+![The eleven player lids, and one swinging open](docs/showcase/06-lids.jpg)
 
 The bands, albums and covers in these pictures are made up. Every screen is drawn by the app's own code
 (`ShowcaseShots.kt`), so they show `main` as it is now.
@@ -40,8 +40,9 @@ The current release is **0.6.5** (see [Releases](https://github.com/ItsJizzle/ca
 Since 0.6.0: media keys on the deck, a library button, smoother case and tape loading, a more real-looking cassette (paper labels, wound tape, moulded plastic), and a new app icon you can pick from 21 in Settings.
 
 On `main` and not in a release yet: a new titanium deck with a lamp behind the tape, the eject button and its animation,
-artist drawers with their own heading, a clear pocket in the case, an upright volume bar and a library that fills at once. The showcase above and
-**Using it** below describe `main`.
+artist drawers with their own heading, a clear pocket in the case, an upright volume bar, a library that fills at once, and
+eight new photo-real player lids (Sport ’89 and Metal ’02 have made way for them). The showcase above and **Using it**
+below describe `main`.
 
 ## Using it
 
@@ -55,7 +56,8 @@ artist drawers with their own heading, a clear pocket in the case, an upright vo
 - **Tapes and mixtapes:** tap one and it slides down into the deck, its top edge presses home, and it plays.
 - **Keys tray:** swipe in from the right side of the deck. Its `⋯` button opens the menu (Viewer, Artwork,
   Diagnostics).
-- **Player lids:** the keys tray also steps through five lids that shut over the cassette.
+- **Player lids:** the keys tray also steps through eleven lids that shut over the cassette. Tap a lid's **OPEN** to
+  swing it away, and **CLOSE LID** at the bottom of the screen to shut it again.
 - **Following another player:** when Namida, HiByMusic or another app starts playing, the cassette shows its track
   and the keys control it. Whatever you play in Cassette Mate itself stays on the deck, paused or not.
 - **Turned end for end:** the deck turns to match.
@@ -100,6 +102,9 @@ switched off in the Settings tab. No ads, no analytics, no accounts.
 - **Anything else**: Diagnostics tab → **Copy report**, and paste it into the conversation.
 
 ## How the APK is built
+
+Eight of the player lids are pictures in `app/src/main/assets/lids`, made on a Mac by `tools/lids/make.sh`. The build
+only reads them.
 
 GitHub Actions (`.github/workflows/build.yml`) runs the unit tests and builds a signed APK on every push to `main`
 (look under the run's *Artifacts*). Pushing a tag such as `v0.6.4` also publishes a Release with the APK and the

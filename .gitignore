@@ -1,5 +1,6 @@
 # Jay's reference photos and test art: never in the repo
 *.webp
+!app/src/main/assets/lids/*.webp
 cassette artwork samples/
 mockups/covers/
 PROMPT.md
