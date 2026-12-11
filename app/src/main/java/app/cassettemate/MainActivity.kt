@@ -18,7 +18,7 @@ class MainActivity : ComponentActivity() {
         @Volatile var devOrient = false
     }
 
-    /** The way the player was last held sideways (Surface rotation in degrees, 90 or 270). */
+    /** The way the player was last held sideways (Surface rotation in degrees: 90 or 270 on a phone, 0 or 180 on a naturally landscape tablet). */
     private var lastLand = 90
 
     /** The screen's own turn now, in degrees (Surface.ROTATION_* × 90). */
@@ -31,7 +31,7 @@ class MainActivity : ComponentActivity() {
      * way round. [followRotation] locks to it, and the tape flying in from the case lands turned to match.
      */
     fun deckLandscape(): Int {
-        app.cassettemate.ui.Hold.held.intValue.let { if (it == 90 || it == 270) lastLand = it }
+        app.cassettemate.ui.Hold.held.intValue.let { if (app.cassettemate.ui.Hold.isLandscape(it)) lastLand = it }
         return lastLand
     }
 
@@ -50,18 +50,20 @@ class MainActivity : ComponentActivity() {
         val to = if (free) held else deck
         // the icons' quarter-turn for the screen as it's about to be (the sensor only says again when it's moved)
         app.cassettemate.ui.Hold.turn.intValue = Math.floorMod(held - to, 360)
-        requestedOrientation = when (to) {
-            0 -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-            180 -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT
-            270 -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
-            else -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-        }
+        requestedOrientation = app.cassettemate.ui.Hold.orientationFor(to)
     }
 
     private lateinit var watcher: SessionWatcher
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // which way round this device is naturally (a phone's screen is tall at rotation 0, a tablet's usually wide)
+        @Suppress("DEPRECATION")
+        windowManager.defaultDisplay.let { d ->
+            val m = android.util.DisplayMetrics().also { d.getRealMetrics(it) }
+            app.cassettemate.ui.Hold.naturalLandscape = app.cassettemate.ui.Hold.naturalLandscapeOf(m.widthPixels, m.heightPixels, d.rotation * 90)
+            lastLand = if (app.cassettemate.ui.Hold.naturalLandscape) 0 else 90
+        }
         // full screen: the bars come back with a swipe from the edge and hide again
         WindowCompat.setDecorFitsSystemWindows(window, false)
         WindowInsetsControllerCompat(window, window.decorView).apply {

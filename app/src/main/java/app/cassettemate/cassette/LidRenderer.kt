@@ -23,7 +23,13 @@ import kotlin.math.sin
  * The player lids, oldest first: doors in the spirit of 80s and 90s personal players, with our own names on them.
  * Most are [picture]s lit ahead of time (assets/lids, made by tools/lids); the rest are drawn here.
  */
-enum class LidKind(val title: String, val picture: String? = null) {
+enum class LidKind(
+    val title: String, val picture: String? = null,
+    /** For a picture lid on a bigger door: the width kept as drawn at the left and right edges, and the band inside it that stretches. In mm. */
+    val edgeX: Float = 3f, val bandX: Float = 1.7f,
+    /** The same at the top and bottom, where the lettering and latch sit closer to the edge, so the band is thinner and nearer it. */
+    val edgeY: Float = 1.8f, val bandY: Float = 2.2f,
+) {
     SILVER("Silver ’83", "silver"), CREAM("Cream ’84", "cream"), SLIM("Slim ’84"), RED("Red ’85", "red"),
     STRIPE("Stripe ’86"), BLACK("Black ’89", "black"), SPLASH("Splash ’90", "splash"), SPORTS("Sports ’91", "sports"),
     CURVE("Curve ’96", "curve"), CLEAR("Clear ’97"), SLOT("Slot ’98", "slot");
@@ -58,6 +64,10 @@ class LidRenderer(
         val body: Canvas.() -> Unit, val over: Canvas.() -> Unit,
     )
 
+    /** How the lit picture (1:1 in millimetres, centred on the cassette) meets a door bigger than it, one axis each. */
+    private val axisX = PictureAxis(vw, PICTURE_W, kind.edgeX, kind.bandX)
+    private val axisY = PictureAxis(vh, PICTURE_H, kind.edgeY, kind.bandY)
+
     private val d: Design = design()
 
     /** The OPEN latch, in millimetres: tapping it swings a shut lid open. */
@@ -68,8 +78,9 @@ class LidRenderer(
     private val wPx = ceil(vw * pxPerMm).toInt().coerceAtLeast(1)
     private val hPx = ceil(vh * pxPerMm).toInt().coerceAtLeast(1)
     private val front: Bitmap = kind.picture?.let { name ->
-        // its own size, whatever the screen's: the corner map in [draw] stretches it over the door
+        // its own size, whatever the screen's; laid over the door by [laidOver] (never stretched all through)
         assets.open("lids/$name.webp").use { BitmapFactory.decodeStream(it) }.apply { density = Bitmap.DENSITY_NONE }
+            .let { pic -> laidOver(pic).also { pic.recycle() } }
     } ?: bake { drawFront() }
     private val back: Bitmap = bake { drawInside() }
     private val bmpPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
@@ -78,6 +89,30 @@ class LidRenderer(
     private val dst = FloatArray(8)
 
     fun release() { front.recycle(); back.recycle() }
+
+    /**
+     * The picture on a door of this screen's size: the picture's own millimetres kept as they are, centred, so the
+     * window stays the cassette's size and its lettering isn't squashed. A door bigger than the picture (a longer
+     * screen, or a squarer one) has the difference made up in a thin band just inside each edge, stretched, with the
+     * edge itself and the corners as they were.
+     */
+    private fun laidOver(pic: Bitmap): Bitmap {
+        val out = Bitmap.createBitmap(wPx, hPx, Bitmap.Config.ARGB_8888)
+        val c = Canvas(out)
+        val picPx = pic.width / PICTURE_W                 // picture pixels to a millimetre
+        val toPx = pxPerMm
+        val xs = axisX.breaks(); val ys = axisY.breaks()
+        val src = android.graphics.Rect(); val dst = android.graphics.Rect()
+        val paint = Paint(Paint.FILTER_BITMAP_FLAG)   // (its own: this runs before the class's [bmpPaint] exists)
+        for (j in 0 until ys.size - 1) for (i in 0 until xs.size - 1) {
+            src.set((xs[i] * picPx).roundToInt(), (ys[j] * picPx).roundToInt(), (xs[i + 1] * picPx).roundToInt(), (ys[j + 1] * picPx).roundToInt())
+            // whole pixels, so neighbouring pieces meet with no hairline between them
+            dst.set((axisX.map(xs[i]) * toPx).roundToInt(), (axisY.map(ys[j]) * toPx).roundToInt(),
+                (axisX.map(xs[i + 1]) * toPx).roundToInt(), (axisY.map(ys[j + 1]) * toPx).roundToInt())
+            if (src.width() > 0 && src.height() > 0 && dst.width() > 0 && dst.height() > 0) c.drawBitmap(pic, src, dst, paint)
+        }
+        return out
+    }
 
     private fun bake(block: Canvas.() -> Unit) = Bitmap.createBitmap(wPx, hPx, Bitmap.Config.ARGB_8888).also {
         Canvas(it).apply { scale(pxPerMm, pxPerMm); translate(-x0, -y0); block() }
@@ -192,8 +227,8 @@ class LidRenderer(
 
     /** A picture lid: only its latch and tab to know, the latch given as the picture has it, on the R4's screen. */
     private fun pictured(tab: Int, l: Float, t: Float, r: Float, b: Float): Design {
-        fun x(v: Float) = W / 2 + (v - W / 2) * vw / PICTURE_W
-        fun y(v: Float) = H / 2 + (v - H / 2) * vh / PICTURE_H
+        fun x(v: Float) = x0 + axisX.map(v - (W / 2 - PICTURE_W / 2))
+        fun y(v: Float) = y0 + axisY.map(v - (H / 2 - PICTURE_H / 2))
         return Design(Path(), 0, 0f, tab, RectF(x(l), y(t), x(r), y(b)), {}, {})
     }
 
@@ -279,3 +314,28 @@ class LidRenderer(
 /** The screen the picture lids were made for (1334 × 750 at the R4's scale), in millimetres. */
 private const val PICTURE_W = 1334f / 11.172529f
 private const val PICTURE_H = 750f / 11.172529f
+
+/**
+ * One direction of a lit picture ([pic] millimetres across) laid on a door [door] millimetres across.
+ * [edge] at each end is kept as it is; just inside it a plain [band] takes up the difference (half each side),
+ * stretched. Smaller doors are cropped evenly instead. [map] turns a place in the picture into a place on the door.
+ */
+internal class PictureAxis(private val door: Float, private val pic: Float, private val edge: Float, private val band: Float) {
+    private val extra = door - pic
+
+    /** Where the picture is cut into pieces: the kept ends, the bands, and the middle. */
+    fun breaks(): FloatArray =
+        if (extra <= 0f) floatArrayOf(0f, pic) else floatArrayOf(0f, edge, edge + band, pic - edge - band, pic - edge, pic)
+
+    fun map(v: Float): Float {
+        if (extra <= 0f) return v + extra / 2
+        val grow = (band + extra / 2) / band
+        return when {
+            v <= edge -> v
+            v <= edge + band -> edge + (v - edge) * grow
+            v <= pic - edge - band -> v + extra / 2
+            v <= pic - edge -> pic - edge - band + extra / 2 + (v - (pic - edge - band)) * grow
+            else -> v + extra
+        }
+    }
+}

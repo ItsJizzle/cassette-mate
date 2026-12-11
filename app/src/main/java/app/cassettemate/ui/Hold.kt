@@ -18,6 +18,37 @@ object Hold {
      */
     val held = mutableIntStateOf(90)
 
+    /**
+     * True on a device whose natural orientation is landscape (most tablets, some foldables and Chromebooks), where the
+     * screen is wide at rotation 0 and tall at 90, the other way round from a phone. Worked out once at start-up by
+     * [naturalLandscapeOf]; everything about "which turns are landscape" goes through [isLandscape] and [orientationFor].
+     */
+    @Volatile var naturalLandscape = false
+
+    /** Whether the screen is wider than tall at [rotation] (Surface.ROTATION_* × 90). */
+    fun isLandscape(rotation: Int, natural: Boolean = naturalLandscape): Boolean = (Math.floorMod(rotation, 360) % 180 == 0) == natural
+
+    /** Whether the screen is naturally landscape, from its size now and the rotation it has now. */
+    fun naturalLandscapeOf(widthPx: Int, heightPx: Int, rotation: Int): Boolean = (Math.floorMod(rotation, 360) % 180 == 0) == (widthPx > heightPx)
+
+    /**
+     * The orientation to ask Android for so the screen takes [rotation]. Android names its orientations from the
+     * natural one, so on a naturally landscape device the names are a quarter turn on from a phone's. (Portrait is
+     * rotation 270 there, which is Android's usual choice; a maker can reverse it, and then the library comes out upside down.)
+     */
+    fun orientationFor(rotation: Int, natural: Boolean = naturalLandscape): Int {
+        val land = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        val seaLand = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
+        val port = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        val seaPort = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT
+        return when (Math.floorMod(rotation, 360)) {
+            0 -> if (natural) land else port
+            90 -> if (natural) seaPort else land
+            180 -> if (natural) seaLand else seaPort
+            else -> if (natural) port else seaLand
+        }
+    }
+
     private var listener: OrientationEventListener? = null
 
     /** Follows the accelerometer while the app is on screen. [displayRotation] gives the screen's own turn in degrees. */

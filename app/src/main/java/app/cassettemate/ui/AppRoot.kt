@@ -1,5 +1,6 @@
 package app.cassettemate.ui
 
+import app.cassettemate.cassette.Design
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import app.cassettemate.hunt.HuntSettings
@@ -115,11 +116,21 @@ fun AppRoot(watcher: SessionWatcher) {
         val library by store.library.collectAsState()
         val libStatus by store.status.collectAsState()
         var canRead by remember { mutableStateOf(Permissions.canReadMusic(ctx)) }
+        // Android 13 and newer: the player's notification (and its lock-screen controls) need this asked for too
+        val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
         val askMusic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
             canRead = ok
             store.refresh()
-            if (ok) OwnPlayer.connect(ctx)
+            if (ok) {
+                OwnPlayer.connect(ctx)
+                if (Build.VERSION.SDK_INT >= 33 && ctx.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+                    askNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+            }
         }
+        // The deck needs neither permission: it shows whatever another app is playing once notification access is on,
+        // and the library once music can be read. "Look around first" on the welcome page opens it with neither.
+        val setup = remember { ctx.getSharedPreferences("ui", Context.MODE_PRIVATE) }
+        var welcomed by remember { mutableStateOf(setup.getBoolean("welcomed", false)) }
         // scan (or report the missing permission) and wake the own player, which puts back last time's album, paused
         LaunchedEffect(Unit) { store.refresh(); if (canRead) OwnPlayer.connect(ctx) }
         // The library's pictures are made ahead of being looked at: after the scan, and again when new art is found or
@@ -166,10 +177,10 @@ fun AppRoot(watcher: SessionWatcher) {
         // all then (on the R4 the GPU couldn't keep up drawing all three each frame as the case came out)
         var caseUpFor by remember { mutableStateOf<Any?>(null) }
         val caseCovers = case != null && caseUpFor === case
-        if (tab == 0 && (state.access || canRead)) {
+        if (tab == 0 && (state.access || canRead || welcomed)) {
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val portrait = maxHeight > maxWidth
-                val u = with(LocalDensity.current) { minOf(maxWidth, maxHeight).toPx() } / 750f
+                val u = with(LocalDensity.current) { Design.flow(maxWidth.toPx(), maxHeight.toPx()) }
                 Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (caseCovers && landing == null) 0f else 1f }) {
                     PlayerScreen(
                         state, watcher, library, covered = libOpen || (case != null && landing == null), hideTape = landing != null,
@@ -189,7 +200,7 @@ fun AppRoot(watcher: SessionWatcher) {
                         // If the screen has to turn for how the player's held, it turns first, while the rack is still
                         // off it (a cut that doesn't show), and the rack is laid out before it starts to move.
                         if (libIn.value == 0f) {
-                            val upright = Hold.held.intValue % 180 == 0
+                            val upright = !Hold.isLandscape(Hold.held.intValue)
                             withTimeoutOrNull(600) { snapshotFlow { portraitNow }.first { it == upright } }
                             withFrameNanos { }; withFrameNanos { }
                         }
@@ -246,7 +257,10 @@ fun AppRoot(watcher: SessionWatcher) {
             }
             Spacer(Modifier.height(12.dp))
             when (tab) {
-                0 -> WelcomeScreen(onMusic = { askMusic.launch(Permissions.music) })
+                0 -> WelcomeScreen(
+                    onMusic = { askMusic.launch(Permissions.music) },
+                    onLookAround = { setup.edit().putBoolean("welcomed", true).apply(); welcomed = true },
+                )
                 1 -> if (state.access) ViewerScreen(state, watcher) else AccessScreen()
                 3 -> SettingsScreen(library)
                 else -> DiagnosticsScreen(state, watcher, library)
@@ -268,22 +282,51 @@ private fun ScreenOnButton() {
 
 /* ---------- first run: play music here, or show another player ---------- */
 @Composable
-private fun WelcomeScreen(onMusic: () -> Unit) {
+private fun WelcomeScreen(onMusic: () -> Unit, onLookAround: () -> Unit) {
     val ctx = LocalContext.current
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Welcome to Cassette Mate", color = Ink, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-        Text("Cassette Mate can play your albums itself, or show what another player like Namida is playing. You can use both.",
+        Text("Cassette Mate shows whatever is playing on your device as a cassette: Spotify, YouTube Music, Namida, a podcast app, " +
+            "anything that shows its track on the lock screen. It can also play your own music files and keep them as a rack of " +
+            "albums. Use either, or both.",
             color = Dim, fontSize = 15.sp)
         Spacer(Modifier.height(4.dp))
-        Text("Play my music here", color = Accent, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-        Text("Allow Cassette Mate to read your music and audio files. It only reads them: nothing is ever changed, moved or deleted. " +
-            "Tap the button, then choose Allow.", color = Ink, fontSize = 15.sp)
+        Text("Show what's playing in another app", color = Accent, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Text("Turn on notification access so the cassette can follow the other app and its keys can control it. Find Cassette Mate in the list, " +
+            "switch it on and confirm with Allow, then press Back. Nothing is read from your notifications.", color = Ink, fontSize = 15.sp)
+        RestrictedSettingsNote()
+        BigButton("Open notification access") { openListenerSettings(ctx) }
+        Spacer(Modifier.height(4.dp))
+        Text("Play my music files here", color = Accent, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Text("Allow Cassette Mate to read your music and audio files, for the rack of albums and the app's own player. It only reads them: " +
+            "nothing is ever changed, moved or deleted. Needs music stored on the device or its SD card.", color = Ink, fontSize = 15.sp)
         BigButton("Allow reading music", onMusic)
         Spacer(Modifier.height(4.dp))
-        Text("Show another player", color = Accent, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-        Text("Turn on notification access so the cassette can follow Namida, HiByMusic and others. Find Cassette Mate in the list, " +
-            "switch it on and confirm with Allow, then press Back.", color = Ink, fontSize = 15.sp)
-        BigButton("Open notification access") { openListenerSettings(ctx) }
+        Text("Not sure yet?", color = Accent, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Text("The deck opens without either. Both can be set up later: notification access from the keys tray's menu, " +
+            "and music from the library button.", color = Ink, fontSize = 15.sp)
+        BigButton("Look around first", onLookAround)
+    }
+}
+
+/**
+ * Android 13 and newer won't let an app that was installed from a file (not from a store) be given notification access
+ * until its App info page has "Allow restricted settings" switched on: the switch in the list is greyed out until then.
+ */
+@Composable
+private fun RestrictedSettingsNote() {
+    if (Build.VERSION.SDK_INT < 33) return
+    val ctx = LocalContext.current
+    Column(Modifier.clip(RoundedCornerShape(8.dp)).background(Panel).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("If the switch is greyed out: open the app's info page, tap the ⋮ menu at the top right, choose " +
+            "\"Allow restricted settings\", and then try again. Android asks this of any app installed from a file.",
+            color = Ink, fontSize = 14.sp)
+        TabButton("Open app info", false) {
+            ctx.startActivity(
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", ctx.packageName, null))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }
     }
 }
 
@@ -302,13 +345,14 @@ private fun AccessScreen() {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Let Cassette Mate see what's playing", color = Ink, fontSize = 22.sp, fontWeight = FontWeight.Bold)
         Text(
-            "To show and control music playing in Namida, HiByMusic or any other player, Android needs you to turn on " +
+            "To show and control music playing in Spotify, Namida, YouTube Music or any other player, Android needs you to turn on " +
                 "\"notification access\" for Cassette Mate. It's only used to read the other player's track and send it " +
                 "play, pause and skip. Notifications themselves are never read or kept.",
             color = Dim, fontSize = 15.sp,
         )
         Text("1. Tap the button below.\n2. Find Cassette Mate in the list and switch it on.\n3. Confirm with Allow, then press Back to return here.",
             color = Ink, fontSize = 15.sp)
+        RestrictedSettingsNote()
         BigButton("Open notification access") { openListenerSettings(ctx) }
     }
 }

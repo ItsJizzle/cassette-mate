@@ -1,5 +1,6 @@
 package app.cassettemate.ui
 
+import app.cassettemate.cassette.Design
 import kotlin.math.max
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
@@ -302,7 +303,7 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
         val lidA = remember { Animatable(0f) }          // 0 shut, 1 swung right open
         var lidJob by remember { mutableStateOf<Job?>(null) }
         var keysOpen by remember { mutableStateOf(false) }
-        val u = min(wPx, hPx) / 750f   // the mock-up's pixels on this screen
+        val u = Design.flow(wPx, hPx)   // the mock-up's pixels on this screen
 
         // winding (FF/REW held) and the STOP rewind show their own tape position until the player catches up
         var windDir by remember { mutableIntStateOf(0) }
@@ -462,7 +463,7 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
                 if (lidShut()) { relid = true; setLidOpen(true); delay(LID_MS.toLong()) }
                 ejected = true   // the head drops away
                 atFullSpeed { out.animateTo(1f, tween(EJECT_MS, easing = LinearEasing)) }
-                delay(if (Hold.held.intValue % 180 == 0) BARE_TURNING_MS else BARE_MS)
+                delay(if (!Hold.isLandscape(Hold.held.intValue)) BARE_TURNING_MS else BARE_MS)
                 onLibrary()
             }
         }

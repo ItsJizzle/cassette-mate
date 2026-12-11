@@ -245,9 +245,10 @@ class ShowcaseShots {
 
     // ------------------------------------------------------------------------------------------------ the app's screens
 
-    private val sw = 1334
-    private val sh = 750
-    private val s = Tape.fitScale(1334f, 750f)
+    // the screen this test is run on (the R4's 1334 × 750 unless a test asks for another with @Config)
+    private val sw get() = ctx.resources.displayMetrics.widthPixels
+    private val sh get() = ctx.resources.displayMetrics.heightPixels
+    private val s get() = Tape.fitScale(maxOf(sw, sh).toFloat(), minOf(sw, sh).toFloat())
 
     private fun screen(draw: (Canvas) -> Unit) = Bitmap.createBitmap(sw, sh, Bitmap.Config.ARGB_8888).also { draw(Canvas(it)) }
 
@@ -559,4 +560,124 @@ class ShowcaseShots {
             ("Swinging open" to playing(lidAlbum, 3, .4f, LidKind.SPLASH, -48f))
         save("06-lids", lidPanel(lids))
     }
+
+
+    // ------------------------------------------------------------------------------------------------ design review
+
+    /**
+     * How tapes look now beside two ideas for less alike ones (see [LookOptions]), on the made-up albums:
+     * `looks/A-shells.jpg` (era shells) and `looks/B-labels.jpg` (label grounds).
+     */
+    @Test fun lookOptions() {
+        assumeTrue(out != null)
+        val dir = File(out, "looks").apply { mkdirs() }
+        build()
+        val titles = listOf(
+            "Long Way Down the Dial", "Night Frequencies", "Iron Oxide", "Porch Light",
+            "Slow Motion Summer", "High Bias", "Four Point Seven Six", "Pencil & Spool",
+        )
+        val k = 4.2f
+        val tw = (Tape.W * k).toInt(); val th = (Tape.H * k).toInt()
+        fun tape(c: Canvas, look: CassetteLook, x: Float, y: Float) {
+            val r = CassetteRenderer(look, k)
+            c.save(); c.translate(x, y); c.scale(k, k)
+            r.draw(c, 70_000L, 200_000L, 0L)
+            c.restore(); r.release()
+        }
+        fun base(a: Album, layout: LabelLayout) = CassetteLook.from(covers.getValue(a.title), ownLabelText(a, 0).lettered(Lettering.load(a.artist)), layout)
+
+        fun sheet(name: String, heads: List<String>, layouts: List<LabelLayout>, cell: (Album, LabelLayout, Int) -> Pair<CassetteLook, String>) {
+            val colW = tw + 30; val rowH = th + 70; val left = 60f; val top = 130f
+            val w = (left + colW * heads.size + 30).toInt(); val h = (top + rowH * titles.size + 30).toInt()
+            val b = panel(w, h) { c ->
+                heads.forEachIndexed { i, t -> c.drawText(t, left + i * colW, 90f, type(headFace, 22f, if (i % 2 == 0) muted else amber, .04f)) }
+                titles.forEachIndexed { row, title ->
+                    val a = album(title)
+                    layouts.forEachIndexed { i, layout ->
+                        val (look, note) = cell(a, layout, i)
+                        val x = left + i * colW; val y = top + row * rowH
+                        tape(c, look, x, y)
+                        c.drawText(note, x + 4, y + th + 34f, type(Fonts.cond(600), 26f, muted, .03f))
+                    }
+                }
+            }
+            File(dir, "$name.jpg").outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 88, it) }
+        }
+
+        // A: the shell's colour. Two layouts, each as now and with era shells
+        val aLayouts = listOf(LabelLayout.ART_SMART, LabelLayout.ART_SMART, LabelLayout.CLASSIC, LabelLayout.CLASSIC)
+        sheet("A-shells", listOf("NOW · FULL ART", "ERA SHELLS · FULL ART", "NOW · CLASSIC", "ERA SHELLS · CLASSIC"), aLayouts) { a, layout, i ->
+            val now = base(a, layout)
+            if (i % 2 == 0) now to "${a.year} · ${now.shell.style.name.lowercase()}"
+            else {
+                val (shell, name) = LookOptions.era(now.shell, a.year ?: 0, a.key)
+                LookOptions.withShell(now, shell) to "${a.year} · $name"
+            }
+        }
+        // B: the label's ground. Two layouts that have one, each as now and with varied grounds
+        val bLayouts = listOf(LabelLayout.RELEASE, LabelLayout.RELEASE, LabelLayout.ALBUM, LabelLayout.ALBUM)
+        sheet("B-labels", listOf("NOW · RELEASE", "VARIED GROUNDS · RELEASE", "NOW · ALBUM", "VARIED GROUNDS · ALBUM"), bLayouts) { a, layout, i ->
+            val now = base(a, layout)
+            if (i % 2 == 0) now to "${a.year} · ink"
+            else {
+                val (pal, g) = LookOptions.grounds(now.pal, a.key, now.shell.shell)
+                LookOptions.withPal(now, pal) to "${a.year} · ${g.title}"
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------------ other screens
+
+    /**
+     * The same screens on displays other than the R4's, to see how the layout copes: the deck (bare and under a lid),
+     * the rack and a case. Written to `displays/<name>-*.jpg`.
+     */
+    private fun onThisDisplay(name: String) {
+        assumeTrue(out != null)
+        val dir = File(out, "displays").apply { mkdirs() }
+        fun put(part: String, b: Bitmap) = File(dir, "$name-$part.jpg").outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 84, it) }
+        build()
+        val land = sw > sh
+        if (land) {
+            put("deck", playing(album("Night Frequencies"), 0, .3f))
+            put("lid", playing(album("Slow Motion Summer"), 3, .4f, LidKind.CREAM))
+            put("lid2", playing(album("Slow Motion Summer"), 3, .4f, LidKind.SLOT))
+        }
+        val r = racks(album("Long Way Down the Dial"))
+        put("rack", r.albums)
+        put("artists", r.artists)
+        put("case", r.case)
+    }
+
+    /** Every picture lid on this screen, small, in one sheet: to see that none is squashed or smeared where it was stretched. */
+    private fun allLidsOnThisDisplay(name: String) {
+        assumeTrue(out != null)
+        val dir = File(out, "displays").apply { mkdirs() }
+        build()
+        val a = album("Slow Motion Summer")
+        val kinds = LidKind.entries.filter { it.picture != null }
+        val cw = 800; val ch = (cw * sh.toFloat() / sw).toInt()
+        val cols = 2
+        val sheet = Bitmap.createBitmap(cw * cols + 10 * (cols + 1), (ch + 10) * ((kinds.size + cols - 1) / cols) + 10, Bitmap.Config.ARGB_8888)
+        val c = Canvas(sheet); c.drawColor(0xFF202020.toInt())
+        kinds.forEachIndexed { i, k ->
+            val b = playing(a, 3, .4f, k)
+            c.drawBitmap(b, null, RectF(10f + (i % cols) * (cw + 10), 10f + (i / cols) * (ch + 10), 10f + (i % cols) * (cw + 10) + cw, 10f + (i / cols) * (ch + 10) + ch), Paint(Paint.FILTER_BITMAP_FLAG))
+            b.recycle()
+        }
+        File(dir, "$name-all-lids.jpg").outputStream().use { sheet.compress(Bitmap.CompressFormat.JPEG, 86, it) }
+    }
+
+    @Config(qualifiers = "w914dp-h411dp-land-420dpi") @Test fun lids_phone_20x9() = allLidsOnThisDisplay("phone-1080x2400")
+    @Config(qualifiers = "w841dp-h701dp-land-420dpi") @Test fun lids_foldable_inner() = allLidsOnThisDisplay("foldable-2208x1840")
+
+    @Config(qualifiers = "w667dp-h375dp-land-xhdpi") @Test fun display_r4() = onThisDisplay("r4")
+    @Config(qualifiers = "w914dp-h411dp-land-420dpi") @Test fun display_phone_20x9() = onThisDisplay("phone-1080x2400")
+    @Config(qualifiers = "w800dp-h360dp-land-xxxhdpi") @Test fun display_phone_hires() = onThisDisplay("phone-1440x3200")
+    @Config(qualifiers = "w569dp-h320dp-land-hdpi") @Test fun display_small_old() = onThisDisplay("small-480x854")
+    @Config(qualifiers = "w1280dp-h800dp-land-xhdpi") @Test fun display_tablet_16x10() = onThisDisplay("tablet-2560x1600")
+    @Config(qualifiers = "w1024dp-h768dp-land-xhdpi") @Test fun display_tablet_4x3() = onThisDisplay("tablet-2048x1536")
+    @Config(qualifiers = "w841dp-h701dp-land-420dpi") @Test fun display_foldable_inner() = onThisDisplay("foldable-2208x1840")
+    @Config(qualifiers = "w411dp-h914dp-port-420dpi") @Test fun display_phone_upright() = onThisDisplay("phone-upright")
+    @Config(qualifiers = "w375dp-h667dp-port-xhdpi") @Test fun display_r4_upright() = onThisDisplay("r4-upright")
 }

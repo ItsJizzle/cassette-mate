@@ -1,5 +1,6 @@
 package app.cassettemate.ui
 
+import app.cassettemate.cassette.Design
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -76,7 +77,7 @@ enum class KeyStyle(
 /** The tray's LID ⇄ choices: off, then each lid. */
 val LIDS = listOf("Off") + app.cassettemate.cassette.LidKind.entries.map { it.title }
 
-private const val SHELF_LEN = 750f   // along the short side of the screen
+private const val SHELF_LEN = Design.SHORT   // along the short side of the screen
 private const val RAIL = 76f         // the rail strip at the shelf's inner end
 private const val PEEK = 20f         // how much shows while it's shut
 private const val SHADOW = 40f       // room for the shelf's shadow

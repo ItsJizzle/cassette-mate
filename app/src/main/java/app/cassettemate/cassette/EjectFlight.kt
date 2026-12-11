@@ -15,7 +15,7 @@ import android.graphics.RectF
  * of the deck, in landscape.
  */
 internal class EjectFlight(private val s: Float, fh: Float) {
-    private val u = fh / 750f
+    private val u = fh / Design.SHORT
     private val cam = Camera(2400f * u, 0f, 0f)
     private val matrix = Matrix()
     private val src = floatArrayOf(0f, 0f, Tape.W, 0f, Tape.W, Tape.H, 0f, Tape.H)

@@ -2,9 +2,13 @@
 
 ![Cassette Mate: every album, a cassette. A yellow cassette playing in the deck](docs/showcase/01-hero.jpg)
 
-A music player for the HiBy R4 where every album is a cassette: pick a spine from the rack, the case slides out,
-the tape loads and plays as an animated cassette. It can also follow another player (Namida, HiByMusic and others)
-and show its track on the cassette.
+A cassette deck for Android. Whatever is playing on the device (Spotify, YouTube Music, Namida, a podcast app, anything
+that shows its track on the lock screen) turns up as an animated cassette, and the deck's keys control it. If you
+keep music files on the device, Cassette Mate can also play them itself: every album is a cassette, you pick a spine
+from the rack, the case slides out, and the tape loads and plays.
+
+It was made on a HiBy R4 and works on any Android 10 or newer phone, tablet, foldable or player that can install an
+APK from a file (see [Works on](#works-on)).
 
 No ads, no analytics, no accounts. The code is public so the APK can be downloaded without signing in.
 
@@ -23,6 +27,29 @@ No ads, no analytics, no accounts. The code is public so the APK can be download
 The bands, albums and covers in these pictures are made up. Every screen is drawn by the app's own code
 (`ShowcaseShots.kt`), so they show `main` as it is now.
 
+## Works on
+
+- **Any Android 10 or newer** (API 29) device that can install an APK from a file: phones, tablets, foldables, audio
+  players like the HiBy R4. It needs no Google services.
+- **Any screen size, shape or sharpness.** The app measures the screen when it starts and scales everything to it: a
+  16:9 player, a tall 20:9 phone, a 4:3 tablet and a foldable's squarish inner screen all get the whole deck, rack
+  and case on screen at the right proportions. Long screens get extra room along their length, and squarer ones
+  scale the scene down so none of it is cut off. The Diagnostics tab's report has a **Layout** line saying what
+  it found.
+- **Held either way up, and turned round.** The deck stays landscape. The library and case come out the way you're
+  holding the device (upright or on its side), including on tablets whose natural orientation is landscape.
+- **Any music player, for the deck.** Once notification access is on (see below), the cassette follows whatever app has
+  a media session and the keys control it. No music files are needed for this.
+- **Music files, for the rack and the app's own player.** The library, the rack of albums, artists and mixtapes need
+  music stored on the device or its SD card. Without any, those screens say so, and the deck still follows other
+  players.
+
+How this has been checked: it is built and used on the HiBy R4. For other screens, the app's own code draws the deck, the
+lids, the rack and the case at nine screen shapes and sizes (from 480 × 854 up to 3200 × 1440, upright and sideways; see
+`DisplayTest.kt` and `ShowcaseShots.kt`), and those pictures were looked over for cut-off or squashed parts. It hasn't
+been run on a physical phone or tablet yet, so if something looks wrong on yours, please send the report described
+under [Troubleshooting](#troubleshooting).
+
 ## Status
 
 The current release is **0.7.0** (see [Releases](https://github.com/ItsJizzle/cassette-mate/releases)).
@@ -38,6 +65,10 @@ The current release is **0.7.0** (see [Releases](https://github.com/ItsJizzle/ca
 | 6 | Made-up cassette fronts for albums with no scan | done (0.6.0) |
 
 **0.6.1 to 0.6.5** added media keys on the deck, a library button, smoother case and tape loading, a more real-looking cassette (paper labels, wound tape, moulded plastic), and a new app icon you can pick from 21 in Settings.
+
+**0.8.0** (next) makes the app suit any Android device: the case fits squarer screens, the picture lids keep their
+proportions on any screen, tablets turn the right way, a welcome page that doesn't need music files, and a note for
+the "restricted settings" step Android 13 and newer asks for. See `release-notes/v0.8.0.md`.
 
 **0.7.0** added a titanium deck with a lamp behind the tape, the eject button and its animation, artist drawers with
 their own heading, a clear pocket in the case, an upright volume bar, a library that fills at once and eight new
@@ -68,14 +99,25 @@ photo-real player lids (Sport ’89 and Metal ’02 made way for them). See `rel
 - **Tape motion:** the playing tape is redrawn 30 times a second, to go easy on the battery. The menu's settings
   can set it to 60 for slightly smoother reels.
 
-## Download and install on the R4
+## Download and install
 
-1. On the R4, open the browser and go to this repo's **Releases** page (no sign-in needed):
+1. On the device, open the browser and go to this repo's **Releases** page (no sign-in needed):
    https://github.com/ItsJizzle/cassette-mate/releases
 2. Download the newest `CassetteMate-x.y.z.apk`.
 3. Open it from the download notification or the Files app. If Android asks, allow your browser or Files app to
    **install unknown apps**, then go back and tap **Install**.
 4. Updates install over the top, and your settings stay, because every release is signed with the same key.
+
+One APK suits every device. It isn't tied to a make or a screen.
+
+**First start.** The welcome page offers three ways in: show another app's music (notification access), play your own
+music files (music permission), or **Look around first**, which opens the deck with neither. Both can be set up later:
+notification access from the keys tray's `⋯` menu, and music from the library button.
+
+**Android 13 and newer: "restricted settings".** For an app installed from a file, Android keeps the notification
+access switch greyed out until you allow it: open **App info** for Cassette Mate (the welcome page has a button for
+it), tap the **⋮** menu at the top right, choose **Allow restricted settings**, and then turn notification access on.
+Without notification access the deck can still play your own music files, but it can't follow other apps.
 
 ## Permissions
 
@@ -98,6 +140,10 @@ switched off in the Settings tab. No ads, no analytics, no accounts.
   (only happens if the signing key is ever lost).
 - **Viewer says nothing is playing**: start playback in the other player first, then check notification access is
   still on. Some players only publish a media session while playing.
+- **Notification access can't be switched on (greyed out)**: Android 13 and newer. See "restricted settings" under
+  [Download and install](#download-and-install).
+- **Something is cut off, squashed or the wrong way up on my screen**: Diagnostics tab → **Copy report** and paste it
+  into an issue or the conversation. Its **Layout** line gives the screen's size, shape and scale, which is what's needed.
 - **Anything else**: Diagnostics tab → **Copy report**, and paste it into the conversation.
 
 ## How the APK is built

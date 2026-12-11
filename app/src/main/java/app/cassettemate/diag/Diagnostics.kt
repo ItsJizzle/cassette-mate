@@ -61,7 +61,15 @@ object Diagnostics {
         }
         val metrics = ctx.resources.displayMetrics
         val cfg = ctx.resources.configuration
-        kv("Density", "${metrics.densityDpi} dpi (×${"%.2f".format(metrics.density)}), app area ${cfg.screenWidthDp} × ${cfg.screenHeightDp} dp")
+        kv("Density", "${metrics.densityDpi} dpi (×${"%.2f".format(metrics.density)}), app area ${cfg.screenWidthDp} × ${cfg.screenHeightDp} dp, font ×${"%.2f".format(cfg.fontScale)}")
+        app.cassettemate.cassette.DisplayProfile(metrics.widthPixels, metrics.heightPixels, metrics.densityDpi, app.cassettemate.ui.Hold.naturalLandscape).let {
+            kv("Layout", it.summary())
+            kv("  Compared with the R4", when (it.shape) {
+                app.cassettemate.cassette.DisplayProfile.Shape.LONGER -> "longer than 16:9 (extra room along the length)"
+                app.cassettemate.cassette.DisplayProfile.Shape.SQUARER -> "squarer than 16:9 (scenes are scaled down to fit)"
+                else -> "about the same shape (16:9), which the layouts were drawn for"
+            })
+        }
 
         section("Audio output")
         val am = ctx.getSystemService(AudioManager::class.java)

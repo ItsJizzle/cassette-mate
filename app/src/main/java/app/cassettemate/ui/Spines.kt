@@ -1,5 +1,6 @@
 package app.cassettemate.ui
 
+import app.cassettemate.cassette.Design
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.util.Log
@@ -115,7 +116,7 @@ object Spines {
     }
 
     /** How wide the wall's cassettes are drawn, for a screen whose short side is [short] pixels: as shown on its side. */
-    fun sizeFor(short: Int) { tapePx = short * 400 / 750 }
+    fun sizeFor(short: Int) { tapePx = (short * 400 / Design.SHORT).toInt() }
     private var tapePx = 400
 
     private const val SPINE_PX = 320

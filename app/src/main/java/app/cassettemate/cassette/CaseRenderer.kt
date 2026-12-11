@@ -24,7 +24,7 @@ data class CaseGeom(
     val bw: Float, val bh: Float, val bt: Float, val bx: Float, val by: Float,
     val fx: Float, val fw: Float,      // the fold-out insert beside it (landscape), 0 when the case flips instead
     val flip: Boolean, val portrait: Boolean, val u: Float,
-    val dw: Float, val dh: Float, val ox: Float, val oy: Float,   // the 750-wide design canvas and where it sits on screen
+    val dw: Float, val dh: Float, val ox: Float, val oy: Float,   // the design canvas (1334 × 750, see [Design]) and where it sits on screen
 ) {
     val cx get() = bx + bw / 2
     val cy get() = by + bh / 2
@@ -33,9 +33,9 @@ data class CaseGeom(
         /** The mock-up's layout, fitted to a [w] × [h] screen. */
         fun of(w: Float, h: Float, flipOnSide: Boolean = false): CaseGeom {
             val portrait = h > w
-            val u = min(w, h) / 750f
-            val dw = (if (portrait) 750f else 1334f) * u
-            val dh = (if (portrait) 1334f else 750f) * u
+            val u = Design.fit(w, h)
+            val dw = (if (portrait) Design.SHORT else Design.LONG) * u
+            val dh = (if (portrait) Design.LONG else Design.SHORT) * u
             val ox = (w - dw) / 2; val oy = (h - dh) / 2
             return if (portrait) CaseGeom(560 * u, 872 * u, 136 * u, ox + 95 * u, oy + 150 * u, 0f, 0f, true, true, u, dw, dh, ox, oy)
             else if (flipOnSide) CaseGeom(404 * u, 630 * u, 98 * u, ox + 465 * u, oy + 56 * u, 0f, 0f, true, false, u, dw, dh, ox, oy)

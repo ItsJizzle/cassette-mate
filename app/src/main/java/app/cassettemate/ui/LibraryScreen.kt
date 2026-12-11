@@ -1,5 +1,6 @@
 package app.cassettemate.ui
 
+import app.cassettemate.cassette.Design
 import app.cassettemate.library.Playlist
 import app.cassettemate.library.Playlists
 import app.cassettemate.cassette.GenreFonts
@@ -200,9 +201,11 @@ fun LibraryScreen(
         val wPx = with(density) { maxWidth.toPx() }
         val hPx = with(density) { maxHeight.toPx() }
         val portrait = hPx > wPx
-        val u = minOf(wPx, hPx) / 750f
+        val u = Design.flow(wPx, hPx)
         fun d(px: Float): Dp = with(density) { px.toDp() }
         val navH = 84 * u
+        // on a squarer screen the three tabs give up a little width so the pill at the end isn't pushed off the edge
+        val tabW = ((wPx / u - 60f - 250f - 36f - 14f * 5 - 24f) / LibTab.entries.size).coerceIn(120f, 200f)
         val shelves = if (portrait) 11 else 6      // how many slots tall the rack is
         val rowH = (hPx - navH - 16 * u) / shelves
         val close by rememberUpdatedState(onClose)
@@ -311,7 +314,7 @@ fun LibraryScreen(
                     }
                     if (!portrait) Spacer(Modifier.weight(1f))
                     for (t in LibTab.entries) {
-                        NavButton(t.title, tab == t, st, u, d(if (portrait) 128 * u else 200 * u)) {
+                        NavButton(t.title, tab == t, st, u, d(if (portrait) 128 * u else tabW * u)) {
                             tab = t; artistFilter = null; ui.edit().putInt("libTab", t.ordinal).apply()
                         }
                     }
