@@ -56,7 +56,7 @@ under [Troubleshooting](#troubleshooting).
 
 ## Status
 
-The current release is **0.7.0** (see [Releases](https://github.com/ItsJizzle/cassette-mate/releases)).
+The current release is **0.8.0** (see [Releases](https://github.com/ItsJizzle/cassette-mate/releases)).
 
 | Phase | What | State |
 | --- | --- | --- |
@@ -70,7 +70,8 @@ The current release is **0.7.0** (see [Releases](https://github.com/ItsJizzle/ca
 
 **0.6.1 to 0.6.5** added media keys on the deck, a library button, smoother case and tape loading, a more real-looking cassette (paper labels, wound tape, moulded plastic), and a new app icon you can pick from 21 in Settings.
 
-**0.8.0** (next) makes the app suit any Android device: the case fits squarer screens, the picture lids keep their
+**0.8.0** makes the deck's two black guides the eject and lid buttons, with a menu to choose a lid by sight, and
+makes the app suit any Android device: the case fits squarer screens, the picture lids keep their
 proportions on any screen, tablets turn the right way, a welcome page that doesn't need music files, and a note for
 the "restricted settings" step Android 13 and newer asks for. See `release-notes/v0.8.0.md`.
 
