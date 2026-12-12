@@ -29,14 +29,16 @@ class LevelMeter(val spot: Spot, private val pxPerMm: Float) {
         const val DOTS = 14
         private const val AMBER_FROM = 9
         private const val RED_FROM = 12
-        private const val LONG = 55f
-        private const val WIDE = 10.4f
-        private const val DOT = 1.15f
-        private const val PITCH = 3f
-        private const val FIRST = 12.4f           // the first lamp, along from the button's end
-        private const val BUTTON_AT = 4.6f
-        private const val BUTTON = 2.7f
-        private const val ROW = 2.35f             // each row's distance from the middle
+        /** How much of the plain metal's width the strip takes: the rest is space round it. */
+        private const val FILL = .64f
+        private const val LONG = 49.5f
+        private const val WIDE = 8f
+        private const val DOT = .95f
+        private const val PITCH = 2.75f
+        private const val FIRST = 10.6f           // the first lamp, along from the button's end
+        private const val BUTTON_AT = 3.9f
+        private const val BUTTON = 2.25f
+        private const val ROW = 1.75f             // each row's distance from the middle
 
         /**
          * The spot for a meter on a screen [vw] by [vh] mm of cassette (landscape), [dpPerMm] dp to the mm, with a
@@ -46,7 +48,7 @@ class LevelMeter(val spot: Spot, private val pxPerMm: Float) {
             val margin = (vw - Tape.W) / 2                       // beyond the cassette, each end
             val side = (margin - 1.8f).coerceAtMost(11f)         // the deck's side plates, as it draws them
             val beyond = margin - 1.8f - side * .62f - 1f        // past the guides
-            val scale = { across: Float, along: Float -> minOf(1f, across * .82f / WIDE, along * .94f / LONG) }
+            val scale = { across: Float, along: Float -> minOf(1f, across * FILL / WIDE, along * .94f / LONG) }
             for ((place, cut) in listOf(Place.LEFT to cutLeft, Place.RIGHT to cutRight)) {
                 val room = beyond - cut
                 if (room * dpPerMm < ROOM_DP) continue
@@ -54,7 +56,8 @@ class LevelMeter(val spot: Spot, private val pxPerMm: Float) {
                 return Spot(place, if (place == Place.LEFT) from else Tape.W - from, Tape.H / 2, scale(room, vh))
             }
             val below = (vh - Tape.H) / 2 - 2.2f                 // under the pocket's lip
-            if (below * dpPerMm >= ROOM_DP) return Spot(Place.BOTTOM, Tape.W / 2, Tape.H + 2.2f + below / 2, scale(below, vw))
+            // centred between the pocket's lit edge, which ends a little above that, and the screen's
+            if (below * dpPerMm >= ROOM_DP) return Spot(Place.BOTTOM, Tape.W / 2, (Tape.H + 1.9f + (Tape.H + vh) / 2) / 2, scale(below, vw))
             return null
         }
 
@@ -99,7 +102,7 @@ class LevelMeter(val spot: Spot, private val pxPerMm: Float) {
     ).also { b ->
         val c = Canvas(b)
         c.scale(pxPerMm, pxPerMm); c.translate(-plate.left, -plate.top)
-        val round = 2.6f * k
+        val round = 2.1f * k
         val body = Path().apply { addRoundRect(bounds, round, round, Path.Direction.CW) }
         // its shadow on the metal, and the light catching the edge of the cut below it
         c.save(); c.translate(.25f, .45f); c.drawPath(body, fill(black(.5f)).blur(.8f)); c.restore()
@@ -115,9 +118,9 @@ class LevelMeter(val spot: Spot, private val pxPerMm: Float) {
             paint.color = colour(i) and 0x00FFFFFF or (0x3A shl 24); c.drawCircle(dx, dy, DOT * k, paint)
             paint.color = 0x2AFFFFFF; c.drawCircle(dx - .35f * k, dy - .35f * k, .32f * k, paint)
         }
-        val letters = Paint(TEXT_FLAGS).apply { typeface = Fonts.cond(700); textSize = 2.5f * k; textAlign = Paint.Align.CENTER; color = white(.55f) }
-        c.drawText("L", x(9.3f, -ROW), y(9.3f, -ROW) + .9f * k, letters)
-        c.drawText("R", x(9.3f, ROW), y(9.3f, ROW) + .9f * k, letters)
+        val letters = Paint(TEXT_FLAGS).apply { typeface = Fonts.cond(700); textSize = 2.1f * k; textAlign = Paint.Align.CENTER; color = white(.55f) }
+        c.drawText("L", x(7.9f, -ROW), y(7.9f, -ROW) + .75f * k, letters)
+        c.drawText("R", x(7.9f, ROW), y(7.9f, ROW) + .75f * k, letters)
         // the button: a round black key standing in its own well
         paint.shader = null
         paint.color = 0xFF060605.toInt(); c.drawCircle(buttonX, buttonY, (BUTTON + .45f) * k, paint)
@@ -161,9 +164,9 @@ class LevelMeter(val spot: Spot, private val pxPerMm: Float) {
         val d = down.coerceIn(0f, 1f)
         if (d > 0f) { paint.shader = null; paint.color = black(.35f * d); c.drawCircle(buttonX, buttonY, BUTTON * k, paint) }
         // the power sign: lit amber when the meter is on, a dull mark when it's off
-        val r = 1.15f * k
+        val r = .95f * k
         val px = buttonX + .08f * d; val py = buttonY + .12f * d
-        line.strokeWidth = .42f * k
+        line.strokeWidth = .36f * k
         line.color = if (on) 0xFFFFB52E.toInt() else white(.28f)
         c.drawArc(px - r, py - r, px + r, py + r, -60f, 300f, false, line)
         c.drawLine(px, py - r * 1.25f, px, py - r * .15f, line)
