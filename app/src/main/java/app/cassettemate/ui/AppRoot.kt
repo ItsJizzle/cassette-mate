@@ -150,11 +150,11 @@ fun AppRoot(watcher: SessionWatcher) {
         // the case that's out (and where its spine was), and the album whose tape is in the air on its way to the deck
         // (the deck shows no tape of its own until it lands)
         var case by remember { mutableStateOf<Pair<Album, androidx.compose.ui.geometry.Rect?>?>(null) }
-        // Only the library and the case turn with the device; everything else stays landscape. The screen doesn't turn
-        // back until the library has slid right off it.
-        val rotFree = libOpen || libShowing || case != null
+        // The deck, the library and the case turn with the device; the menu screens stay landscape. (Held upright the deck
+        // still draws itself on its side: it's Android's own swipes that need to know which way up the player is.)
+        val onDeck = tab == 0 && (state.access || canRead || welcomed)
         val held = Hold.held.intValue
-        LaunchedEffect(rotFree, held) { (ctx as? app.cassettemate.MainActivity)?.followRotation(rotFree) }
+        LaunchedEffect(onDeck, held) { (ctx as? app.cassettemate.MainActivity)?.followRotation(onDeck) }
         var landing by remember { mutableStateOf<Album?>(null) }
         // a tape picked straight from the library (its first track's id): loaded, but not started until it's in the deck
         var incoming by remember { mutableStateOf<Long?>(null) }

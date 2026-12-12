@@ -128,9 +128,14 @@ private val LID_SHUTTING = CubicBezierEasing(.5f, 0f, .3f, 1.12f)
 /** Ejecting: the tape's way out (going back in is the same, backwards), and how long the bare deck shows. */
 private const val EJECT_MS = 650
 private const val BARE_MS = 350L
-/** Held upright, the screen turning for the library keeps the bare deck up for about half a second by itself. */
-private const val BARE_TURNING_MS = 50L
 /** How far above or below the eject button a tap on the left plate still counts, mm. */
+
+/** The screen's edges at the deck's two ends (its left, then its right), from the edges of a screen it's turned [turn] in. */
+internal fun <T> deckEnds(turn: Int, left: T, top: T, right: T, bottom: T): Pair<T, T> = when (turn) {
+    90 -> top to bottom
+    270 -> bottom to top
+    else -> left to right
+}
 
 /** Which label style each album uses, remembered between runs. */
 internal class LabelMemory(ctx: Context) {
@@ -223,9 +228,9 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
         val wPx = with(density) { maxWidth.toPx() }
         val hPx = with(density) { maxHeight.toPx() }
         val upright = hPx > wPx
-        // The deck is always drawn in landscape. The screen is only upright while the library or a case is out over
-        // it (the deck itself stays landscape), and then the deck is the same picture turned the way it will be once
-        // the screen turns back, so nothing has to be rebuilt and nothing jumps at the turn.
+        // The deck is always drawn in landscape. Held upright, the screen is upright too (so Android's swipes are along
+        // the real bottom), and the deck is the same picture turned to lie along it, so nothing has to be rebuilt and
+        // nothing jumps at the turn.
         val fw = max(wPx, hPx)
         val fh = min(wPx, hPx)
         val s = Tape.fitScale(fw, fh)
@@ -317,14 +322,14 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
         val u = Design.flow(wPx, hPx)   // the mock-up's pixels on this screen
 
         // The level meter, where the screen has plain metal to spare for it. It reads the app's own player only, so
-        // it's away while another app is being followed. A camera cutout at one end sends it to the other; the
-        // cutout is read with the screen on its side, and kept while the library is out over an upright one.
+        // it's away while another app is being followed. A camera cutout at one end sends it to the other.
         remember { MeterPrefs.load(ctx) }
         val cutout = WindowInsets.displayCutout
-        val cutNow = cutout.getLeft(density, LocalLayoutDirection.current) to cutout.getRight(density, LocalLayoutDirection.current)
-        val cuts = remember { arrayOf(0 to 0) }
-        if (!upright) cuts[0] = cutNow
-        val spot = LevelMeter.spot(fw / s, fh / s, s / density.density, cuts[0].first / s, cuts[0].second / s)
+        val way = LocalLayoutDirection.current
+        val (cutLeft, cutRight) = deckEnds(
+            turnDeg.toInt(), cutout.getLeft(density, way), cutout.getTop(density), cutout.getRight(density, way), cutout.getBottom(density),
+        )
+        val spot = LevelMeter.spot(fw / s, fh / s, s / density.density, cutLeft / s, cutRight / s)
         val meter = remember(spot, s) { spot?.let { LevelMeter(it, s) } }
         DisposableEffect(meter) { onDispose { meter?.release() } }
         val metered = meter != null && MeterPrefs.shown && info?.own == true
@@ -423,7 +428,7 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
         // slides off, then the tape comes down into it, the eject run backwards, and starts once it's in.
         val arrived by rememberUpdatedState(
             incoming != null && info?.own == true && info.mediaId == incoming.toString() &&
-                artFor == ownAlbum?.key && partsCurrent && libraryGone && !upright,
+                artFor == ownAlbum?.key && partsCurrent && libraryGone,
         )
         LaunchedEffect(incoming) {
             if (incoming == null) return@LaunchedEffect
@@ -498,7 +503,7 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
                 if (lidShut()) { relid = true; setLidOpen(true); delay(LID_MS.toLong()) }
                 ejected = true   // the head drops away
                 atFullSpeed { out.animateTo(1f, tween(EJECT_MS, easing = LinearEasing)) }
-                delay(if (!Hold.isLandscape(Hold.held.intValue)) BARE_TURNING_MS else BARE_MS)
+                delay(BARE_MS)
                 onLibrary()
             }
         }
@@ -819,7 +824,7 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
         )
 
         // the player's own media buttons, shown pressing a bar of keys along the top of the deck
-        if (!upright) MediaKeyBar(u, wPx, { live()?.isPlaying == true }, Hold.turn.intValue)
+        MediaKeyBar(u, wPx, { live()?.isPlaying == true }, Hold.turn.intValue)
 
         AnimatedVisibility(lidMenu, enter = fadeIn(tween(160)), exit = fadeOut(tween(140))) {
             LidMenu(

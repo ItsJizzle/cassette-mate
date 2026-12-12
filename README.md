@@ -114,7 +114,7 @@ photo-real player lids (Sport ’89 and Metal ’02 made way for them). See `rel
   book, REW and FF (or a swipe, or headphone buttons) move 30 seconds instead of changing track, and STOP keeps the
   place. They're recognised by Android's own mark, `.m4b` files, the genre tag, or an **Audiobooks** or **Podcasts**
   folder; press and hold any spine to file it under Books yourself, or take it out.
-- **Keys tray:** swipe in from the right side of the deck. Its `⋯` button opens the menu (Viewer, Settings,
+- **Keys tray:** swipe in from the right side of the deck (held upright: swipe down from the top). Its `⋯` button opens the menu (Viewer, Settings,
   Diagnostics).
 - **Player lids:** tap the black guide on the deck's right (it has a little lid sign pressed into it) and the lids come up
   as a grid, each drawn over your own deck and tape, with the one on marked. Tap one to fit it; it drops in and swings
@@ -126,8 +126,8 @@ photo-real player lids (Sport ’89 and Metal ’02 made way for them). See `rel
   follow music Cassette Mate plays itself. The power button on the meter switches it off and on; the Settings tab can
   hide it altogether.
 - **Turned end for end:** the deck turns to match.
-- **Held upright:** the deck stays sideways, and a home bar appears on the player's real bottom edge. The volume
-  buttons show an upright volume bar there too (drag along it, or keep pressing).
+- **Held upright:** the deck stays sideways while the screen turns with you, so Android's own swipes (home, open
+  apps, screenshot) stay along the bottom. *(The screen turning with you is coming in the next release.)*
 - **Library pictures:** the app keeps small copies of spines, wall tapes and artist pictures in its own storage
   (about 70 KB an album), made in the background when new music turns up, so the rack fills at once. Change a
   cover and its copy is made again.

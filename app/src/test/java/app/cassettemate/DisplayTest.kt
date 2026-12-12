@@ -5,6 +5,7 @@ import app.cassettemate.cassette.Design
 import app.cassettemate.cassette.DisplayProfile
 import app.cassettemate.cassette.PictureAxis
 import app.cassettemate.ui.Hold
+import app.cassettemate.ui.deckEnds
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -105,5 +106,11 @@ class DisplayTest {
         // it never runs backwards
         val xs = a.breaks().toList()
         assertTrue(xs.zipWithNext().all { (p, q) -> a.map(q) > a.map(p) })
+    }
+
+    @Test fun `a turned deck finds the screen edges at its own two ends`() {
+        assertEquals("left" to "right", deckEnds(0, "left", "top", "right", "bottom"))
+        assertEquals("top" to "bottom", deckEnds(90, "left", "top", "right", "bottom"))
+        assertEquals("bottom" to "top", deckEnds(270, "left", "top", "right", "bottom"))
     }
 }

@@ -35,13 +35,17 @@ class MainActivity : ComponentActivity() {
         return lastLand
     }
 
-    /** How far the deck will be turned from the screen as it's drawn now (0 in landscape), clockwise in degrees. */
-    fun deckTurn(): Int = Math.floorMod(deckLandscape() - displayTurn(), 360)
+    /** How far the deck is turned from the screen as it's drawn now (0 in landscape), clockwise in degrees. */
+    fun deckTurn(): Int {
+        app.cassettemate.ui.Hold.screen.intValue   // read so the deck is redrawn when the screen turns end for end
+        return Math.floorMod(deckLandscape() - displayTurn(), 360)
+    }
 
     /**
-     * The deck and the menu screens stay landscape, turning end for end with the player.
-     * The library and the case ([free]) come out the way the player is held ([Hold.held]), whether or not Android's
-     * auto-rotate is on: with it off, following Android swung them to portrait however the player was being held.
+     * The deck, the library and the case ([free]) take the way the player is held ([Hold.held]), whether or not Android's
+     * auto-rotate is on: with it off, following Android swung them to portrait however the player was being held. So
+     * Android's swipes (home, open apps, screenshot) are along the real bottom; held upright, the deck draws itself on
+     * its side in the upright screen. The menu screens stay landscape, turning end for end.
      */
     fun followRotation(free: Boolean) {
         if (devOrient) return
@@ -54,6 +58,13 @@ class MainActivity : ComponentActivity() {
     }
 
     private lateinit var watcher: SessionWatcher
+
+    // a half turn changes no size, so nothing else would say the screen had turned
+    private val screenTurned = object : android.hardware.display.DisplayManager.DisplayListener {
+        override fun onDisplayAdded(id: Int) = Unit
+        override fun onDisplayRemoved(id: Int) = Unit
+        override fun onDisplayChanged(id: Int) { app.cassettemate.ui.Hold.screen.intValue = displayTurn() }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -159,11 +170,13 @@ class MainActivity : ComponentActivity() {
         watcher.start()
         @Suppress("DEPRECATION")
         app.cassettemate.ui.Hold.start(this) { windowManager.defaultDisplay.rotation * 90 }
+        getSystemService(android.hardware.display.DisplayManager::class.java).registerDisplayListener(screenTurned, null)
     }
 
     override fun onStop() {
         watcher.stop()
         app.cassettemate.ui.Hold.stop()
+        getSystemService(android.hardware.display.DisplayManager::class.java).unregisterDisplayListener(screenTurned)
         super.onStop()
     }
 }

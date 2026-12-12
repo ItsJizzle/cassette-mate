@@ -5,8 +5,8 @@ import android.view.OrientationEventListener
 import androidx.compose.runtime.mutableIntStateOf
 
 /**
- * How the player is held, compared with how the screen is drawn. The deck stays in landscape whichever way the
- * player is turned, so the keys' icons and words are turned instead to read the right way up.
+ * How the player is held, compared with how the screen is drawn. The menu screens stay in landscape whichever way the
+ * player is turned, so icons and words are turned instead to read the right way up.
  * [turn] is the quarter-turn (0, 90, 180 or 270 degrees clockwise, on screen) that puts them upright.
  */
 object Hold {
@@ -17,6 +17,9 @@ object Hold {
      * held, whatever the screen is doing now. The library and the case come out that way round.
      */
     val held = mutableIntStateOf(90)
+
+    /** The screen's own turn (Surface.ROTATION_* × 90), as Android last reported it. */
+    val screen = mutableIntStateOf(0)
 
     /**
      * True on a device whose natural orientation is landscape (most tablets, some foldables and Chromebooks), where the
