@@ -16,10 +16,12 @@ import android.graphics.Typeface
 import android.os.Environment
 import android.os.Looper
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -55,6 +57,7 @@ import app.cassettemate.library.Library
 import app.cassettemate.library.LibraryStore
 import app.cassettemate.library.Track
 import app.cassettemate.ui.CaseScreen
+import app.cassettemate.ui.LidMenu
 import app.cassettemate.ui.LibTab
 import app.cassettemate.ui.LibraryScreen
 import app.cassettemate.ui.Organiser
@@ -320,9 +323,12 @@ class ShowcaseShots {
         return b
     }
 
-    private class Racks(val albums: Bitmap, val drawer: Bitmap, val artists: Bitmap, val mixtapes: Bitmap, val tapes: Bitmap, val case: Bitmap)
+    private class Racks(val albums: Bitmap, val drawer: Bitmap, val artists: Bitmap, val mixtapes: Bitmap, val tapes: Bitmap, val case: Bitmap, val lidMenu: Bitmap?)
 
-    private fun racks(picked: Album): Racks {
+    /** What the lids menu is drawn from: the deck under it, a picture of each lid (none first) on the player, and the one on. */
+    private class MenuOf(val under: Bitmap, val lids: List<Bitmap>, val on: Int)
+
+    private fun racks(picked: Album, menu: MenuOf? = null): Racks {
         val prefs = ctx.getSharedPreferences("ui", Context.MODE_PRIVATE)
         fun set(tab: LibTab, org: Organiser) = prefs.edit().putInt("libTab", tab.ordinal).putInt("org", org.ordinal).commit()
         var shot by mutableIntStateOf(0)
@@ -332,7 +338,15 @@ class ShowcaseShots {
         rule.setContent {
             Box(Modifier.fillMaxSize().padding(end = short.dp)) {
                 key(shot) {
-                    if (shot < CASE) LibraryScreen(library, LibraryStore.Status.READY, null, null, {}, {}, { _, _ -> }, {}, {})
+                    if (shot == LIDS && menu != null) {
+                        // the real lids menu, over the deck it came up on
+                        Image(menu.under.asImageBitmap(), null, Modifier.fillMaxSize())
+                        LidMenu(
+                            listOf("No lid") + LidKind.entries.map { it.title },
+                            menu.lids.map { Bitmap.createScaledBitmap(it, 520, 520 * sh / sw, true) },
+                            menu.on, sw.toFloat() / sh, false, {}, {},
+                        )
+                    } else if (shot < CASE) LibraryScreen(library, LibraryStore.Status.READY, null, null, {}, {}, { _, _ -> }, {}, {})
                     else CaseScreen(picked, null, -1, {}, {}, {}, {})
                 }
             }
@@ -356,7 +370,10 @@ class ShowcaseShots {
         val tapes = next(LibTab.TAPES, Organiser.ACRYLIC)
         rule.runOnUiThread { shot = CASE }
         settle()
-        return Racks(albums, drawer, artists, mixtapes, tapes, grab())
+        val case = grab()
+        var lidMenu: Bitmap? = null
+        if (menu != null) { rule.runOnUiThread { shot = LIDS }; settle(); lidMenu = grab() }
+        return Racks(albums, drawer, artists, mixtapes, tapes, case, lidMenu)
     }
 
     // ------------------------------------------------------------------------------------------------ the panels
@@ -446,7 +463,7 @@ class ShowcaseShots {
     }
 
     private fun anatomy(b: Bitmap) = panel(1600, 1250) { c ->
-        header(c, 1, "THE DECK", "Everything is on the deck itself: screws that are buttons, and the tape")
+        header(c, 1, "THE DECK", "Everything is on the deck itself: screws and guides that are buttons, and the tape")
         val x = 200f; val y = 380f; val w = 1200f
         framed(c, b, x, y, w)
         val k = w / sw
@@ -477,8 +494,8 @@ class ShowcaseShots {
         callout(onDeck(40f, 29f), 350f, 1128f, orange, "PLAY / PAUSE", "Tap the cassette", below = true)
         callout(onDeck(68f, 51.5f), 640f, 1128f, teal, "SKIP", "Swipe right for next,", "left for the one before", below = true)
         val lid = deck.lidAt!!
-        callout(onDeck(lid.first, lid.second), 990f, 1128f, 0xFF5B9BE6.toInt(), "LIDS", "The right guide steps", "through the player lids", below = true, ring = 30f)
-        callout((x + w - 40f) to (y + w * sh / sw / 2), 1260f, 1128f, cream, "KEYS TRAY", "Swipe in from the right", "for the piano keys", below = true)
+        callout(onDeck(lid.first, lid.second), 1260f, 1128f, 0xFF5B9BE6.toInt(), "LIDS", "The right guide steps", "through the player lids", below = true, ring = 30f)
+        callout((x + w - 40f) to (y + w * sh / sw / 2), 990f, 1128f, cream, "KEYS TRAY", "Swipe in from the right", "for the piano keys", below = true)
     }
 
     private fun ejectPanel(frames: List<Bitmap>) = panel(1600, 1330) { c ->
@@ -520,21 +537,43 @@ class ShowcaseShots {
         }
     }
 
-    private fun lidPanel(lids: List<Pair<String, Bitmap>>) = panel(1600, 1650) { c ->
-        header(c, 5, "PLAYER LIDS", "Eleven doors in the spirit of personal stereos, picked from the keys tray")
+    private fun lidPanel(deckBare: Bitmap, menu: Bitmap, lids: List<Pair<String, Bitmap>>) = panel(1600, 2420) { c ->
+        header(c, 5, "PLAYER LIDS", "The black guide on the right opens them: pick one and it drops in")
+        // the deck, with the guide that opens the lids ringed
+        val dx = 100f; val dy = 215f; val dw = 560f
+        val dh = framed(c, deckBare, dx, dy, dw)
+        val lid = deck.lidAt!!
+        val k = dw / sw
+        val px = dx + (sw / 2f + (lid.first - Tape.W / 2) * s) * k; val py = dy + (sh / 2f + (lid.second - Tape.H / 2) * s) * k
+        c.drawCircle(px, py, 26f, ruled(0xCC000000.toInt(), 8f)); c.drawCircle(px, py, 26f, ruled(0xFF5B9BE6.toInt(), 3.5f))
+        val steps = listOf(
+            "1  TAP THE GUIDE" to "The lid sign is pressed into the right-hand guide, and it clicks like a key",
+            "2  CHOOSE A LID" to "Each is drawn over your own deck and tape. No lid takes it off",
+            "3  OPEN AND CLOSE" to "A lid swings away at OPEN and shuts again at CLOSE LID",
+        )
+        steps.forEachIndexed { i, (head, note) ->
+            val y = 255f + i * 100f
+            c.drawRect(740f, y - 26f, 752f, y + 4f, solid(bands[i % bands.size]))
+            c.drawText(head, 774f, y, type(headFace, 29f, cream, .1f))
+            c.drawText(note, 774f, y + 40f, type(Fonts.cond(600), 28f, muted, .02f))
+        }
+        val my = dy + dh + 70f
+        val h = shot(c, menu, 100f, my, 1400f, "THE LIDS MENU", "Tap one to fit it. Tap outside, or CLOSE, to leave it as it is")
+        val top = my + h + 170f
+        val cw = 330f
         lids.forEachIndexed { i, (name, b) ->
-            val x = 50f + (i % 3) * 512f
-            val y = 200f + (i / 3) * 355f
-            val h = framed(c, b, x, y, 476f)
-            c.drawRect(x, y + h + 24, x + 12, y + h + 48, solid(bands[i % bands.size]))
-            c.drawText(name.uppercase(), x + 24, y + h + 45, type(headFace, 25f, cream, .1f))
+            val x = 70f + (i % 4) * 375f
+            val y = top + (i / 4) * 280f
+            val ih = framed(c, b, x, y, cw)
+            c.drawRect(x, y + ih + 22, x + 10, y + ih + 44, solid(bands[i % bands.size]))
+            c.drawText(name.uppercase(), x + 22, y + ih + 42, type(headFace, 21f, cream, .1f))
         }
     }
 
     private fun save(name: String, b: Bitmap) =
         File(out, "$name.jpg").outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 86, it) }
 
-    private companion object { const val CASE = 100 }
+    private companion object { const val CASE = 100; const val LIDS = 200 }
 
     @Test fun showcase() {
         assumeTrue(out != null)
@@ -548,7 +587,12 @@ class ShowcaseShots {
         save("01-hero", hero(playing(night, 0, .3f)))
         save("02-deck", anatomy(playing(dial, 1, .55f)))
         save("03-eject", ejectPanel(listOf(playing(night, 2, .3f), ejecting(night, .36f), ejecting(night, .61f), ejecting(night, 1f))))
-        val screens = racks(skyline)
+        // the lids: each on the deck (and one swinging open), and the menu that chooses between them
+        val lidAlbum = album("Voltage")
+        val onDeck = LidKind.entries.map { it.title to playing(lidAlbum, 3, .4f, it) }
+        val lidShots = onDeck + ("Swinging open" to playing(lidAlbum, 3, .4f, LidKind.SPLASH, -48f))
+        val menuOf = MenuOf(onDeck[LidKind.SPLASH.ordinal].second, listOf(playing(lidAlbum, 3, .4f)) + onDeck.map { it.second }, LidKind.SPLASH.ordinal + 1)
+        val screens = racks(skyline, menuOf)
         save("04-rack", rackPanel(screens))
 
         val open = case(skyline) { g, cr ->
@@ -561,10 +605,7 @@ class ShowcaseShots {
         val pal = look(front, 0).pal
         save("05-case", casePanel(screens.case, open, InsertLayout.entries.map { it to InsertMaker.make(art, band, pal, it) }))
 
-        val lidAlbum = album("Voltage")
-        val lids = LidKind.entries.map { it.title to playing(lidAlbum, 3, .4f, it) } +
-            ("Swinging open" to playing(lidAlbum, 3, .4f, LidKind.SPLASH, -48f))
-        save("06-lids", lidPanel(lids))
+        save("06-lids", lidPanel(menuOf.lids[0], screens.lidMenu!!, lidShots))
     }
 
 

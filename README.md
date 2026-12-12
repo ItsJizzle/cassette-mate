@@ -18,7 +18,7 @@ No ads, no analytics, no accounts. The code is public so the APK can be download
 > stand in for your own album artwork, which the app takes from the music that's playing or from your library, so your
 > tapes are made from your music. The page's albums have a wide run of covers so the tapes show the range of colours the app picks from art.
 
-![The deck: the green screw opens the library, the red one the track list, the black guide on the left ejects and the one on the right opens the lids. Tap to play or pause, double-tap for the next label style, swipe to skip, swipe in from the right for the keys](docs/showcase/02-deck.jpg)
+![The deck: the green screw opens the library, the red one the track list, the black guide on the left ejects and the one on the right opens the lids menu. Tap to play or pause, double-tap for the next label style, swipe to skip, swipe in from the right for the keys](docs/showcase/02-deck.jpg)
 
 ![Eject and load: the tape's top edge tilts up and it slides away, showing the deck underneath](docs/showcase/03-eject.jpg)
 
@@ -26,7 +26,7 @@ No ads, no analytics, no accounts. The code is public so the APK can be download
 
 ![The case: its front with the track list beside it, the lid open with the tape coming out, and the six made-up cassette fronts](docs/showcase/05-case.jpg)
 
-![The eleven player lids, and one swinging open](docs/showcase/06-lids.jpg)
+![The player lids: tap the right-hand guide, choose from the lids menu (each lid drawn over your deck and tape), and the eleven lids with one swinging open](docs/showcase/06-lids.jpg)
 
 The bands, albums and covers in these pictures are made up. Every screen is drawn by the app's own code
 (`ShowcaseShots.kt`), so they show `main` as it is now.
