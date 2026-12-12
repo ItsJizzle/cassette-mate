@@ -473,10 +473,12 @@ class ShowcaseShots {
         callout(onDeck(50f, 12f), 640f, 224f, cream, "LABEL STYLE", "Double-tap the cassette", "for the next one", below = false)
         callout(onDeck(96f, 4.4f), 1180f, 224f, 0xFFFF6A45.toInt(), "TRACK LIST", "The red screw lists", "the whole tape", below = false, ring = 30f)
         val eject = deck.ejectAt!!
-        callout(onDeck(eject.first, eject.second), 60f, 1128f, amber, "EJECT", "Lifts the tape out", "and opens the rack", below = true, ring = 30f)
-        callout(onDeck(40f, 29f), 450f, 1128f, orange, "PLAY / PAUSE", "Tap the cassette", below = true)
-        callout(onDeck(68f, 51.5f), 800f, 1128f, teal, "SKIP", "Swipe right for next,", "left for the one before", below = true)
-        callout((x + w - 40f) to (y + w * sh / sw / 2), 1200f, 1128f, cream, "KEYS TRAY", "Swipe in from the right", "for the piano keys", below = true)
+        callout(onDeck(eject.first, eject.second), 40f, 1128f, amber, "EJECT", "The left guide lifts the", "tape out, opens the rack", below = true, ring = 30f)
+        callout(onDeck(40f, 29f), 350f, 1128f, orange, "PLAY / PAUSE", "Tap the cassette", below = true)
+        callout(onDeck(68f, 51.5f), 640f, 1128f, teal, "SKIP", "Swipe right for next,", "left for the one before", below = true)
+        val lid = deck.lidAt!!
+        callout(onDeck(lid.first, lid.second), 990f, 1128f, 0xFF5B9BE6.toInt(), "LIDS", "The right guide steps", "through the player lids", below = true, ring = 30f)
+        callout((x + w - 40f) to (y + w * sh / sw / 2), 1260f, 1128f, cream, "KEYS TRAY", "Swipe in from the right", "for the piano keys", below = true)
     }
 
     private fun ejectPanel(frames: List<Bitmap>) = panel(1600, 1330) { c ->

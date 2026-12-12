@@ -32,7 +32,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.IntOffset
@@ -346,57 +348,7 @@ fun BoxScope.KeysShelf(
     val mod = if (upright) Modifier.align(Alignment.TopCenter).offset { IntOffset(0, -hidden.roundToInt()) }.size(lenDp, thickDp)
     else Modifier.align(Alignment.CenterEnd).offset { IntOffset(hidden.roundToInt(), 0) }.size(thickDp, lenDp)
 
-    Box(mod.pointerInput(style, upright, u) {
-        fun toShelf(x: Float, y: Float): Pair<Float, Float> =
-            if (upright) x / u to y / u else y / u to (t + SHADOW) - x / u
-        awaitEachGesture {
-            val d = awaitFirstDown()
-            val (sx0, sy0) = toShelf(d.position.x, d.position.y)
-            if (sy0 > t) return@awaitEachGesture          // the shadow, not the shelf
-            d.consume()
-            touched++
-            if (!openNow) { onOpen(true); view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); return@awaitEachGesture }
-            // which key (by column, so even the slim keys are easy to hit) or rail button
-            val inRail = sy0 > t - RAIL
-            val total = Key.entries.size * style.kw + (Key.entries.size - 1) * style.gap
-            val start = (SHELF_LEN - total) / 2
-            val key = if (inRail) null else keysAlong(upright, turnNow).getOrNull(((sx0 - start + style.gap / 2) / (style.kw + style.gap)).toInt().takeIf { sx0 >= start - style.gap } ?: -1)
-            val rail = if (inRail) railBoxes(t, reversed(upright, turnNow)).indexOfFirst { sx0 >= it.left - 7 && sx0 <= it.right + 7 } else -1
-            var hold: Job? = null
-            var held = false
-            if (key != null) {
-                down = key
-                view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                if (key == Key.FF || key == Key.REW) hold = scope.launch {
-                    delay(320); held = true; onWindNow(if (key == Key.FF) 1 else -1)
-                }
-            } else if (rail >= 0) { railDown = rail; view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY) }
-            var closed = false
-            while (true) {
-                val ev = awaitPointerEvent()
-                val ch = ev.changes.firstOrNull { it.id == d.id } ?: break
-                ch.consume()
-                val (_, sy) = toShelf(ch.position.x, ch.position.y)
-                // swiping back toward the shelf's own edge shuts it
-                if (!closed && sy0 - sy > 40f) {
-                    closed = true; hold?.cancel(); if (held) onWindNow(0); held = false
-                    down = null; railDown = -1; onOpen(false)
-                }
-                if (!ch.pressed) break
-            }
-            hold?.cancel()
-            if (closed) return@awaitEachGesture
-            if (key != null) {
-                down = null
-                view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY_RELEASE)
-                if (held) onWindNow(0) else onKeyNow(key)
-            } else if (rail >= 0) {
-                railDown = -1
-                when (rail) { 0 -> onStyle(); 1 -> onLid(); else -> onMenu() }
-            }
-            touched++
-        }
-    }) {
+    Box(mod) {
         ComposeCanvas(Modifier.fillMaxSize()) {
             drawIntoCanvas { c ->
                 val n = c.nativeCanvas
@@ -404,5 +356,62 @@ fun BoxScope.KeysShelf(
                 n.drawBitmap(bmp, 0f, 0f, null)
             }
         }
+        // Only the shelf itself answers touches, not the room round it left for its shadow: that is on top of the deck's
+        // right-hand plate, whose lid button would otherwise be out of reach under it.
+        Box(
+            Modifier.fillMaxSize()
+                .padding(start = if (upright) 0.dp else with(density) { (SHADOW * u).toDp() }, bottom = if (upright) with(density) { (SHADOW * u).toDp() } else 0.dp)
+                .pointerInput(style, upright, u) {
+                fun toShelf(x: Float, y: Float): Pair<Float, Float> =
+                    if (upright) x / u to y / u else y / u to t - x / u
+                awaitEachGesture {
+                    val d = awaitFirstDown()
+                    val (sx0, sy0) = toShelf(d.position.x, d.position.y)
+                    if (sy0 > t) return@awaitEachGesture          // the shadow, not the shelf
+                    d.consume()
+                    touched++
+                    if (!openNow) { onOpen(true); view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); return@awaitEachGesture }
+                    // which key (by column, so even the slim keys are easy to hit) or rail button
+                    val inRail = sy0 > t - RAIL
+                    val total = Key.entries.size * style.kw + (Key.entries.size - 1) * style.gap
+                    val start = (SHELF_LEN - total) / 2
+                    val key = if (inRail) null else keysAlong(upright, turnNow).getOrNull(((sx0 - start + style.gap / 2) / (style.kw + style.gap)).toInt().takeIf { sx0 >= start - style.gap } ?: -1)
+                    val rail = if (inRail) railBoxes(t, reversed(upright, turnNow)).indexOfFirst { sx0 >= it.left - 7 && sx0 <= it.right + 7 } else -1
+                    var hold: Job? = null
+                    var held = false
+                    if (key != null) {
+                        down = key
+                        view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                        if (key == Key.FF || key == Key.REW) hold = scope.launch {
+                            delay(320); held = true; onWindNow(if (key == Key.FF) 1 else -1)
+                        }
+                    } else if (rail >= 0) { railDown = rail; view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY) }
+                    var closed = false
+                    while (true) {
+                        val ev = awaitPointerEvent()
+                        val ch = ev.changes.firstOrNull { it.id == d.id } ?: break
+                        ch.consume()
+                        val (_, sy) = toShelf(ch.position.x, ch.position.y)
+                        // swiping back toward the shelf's own edge shuts it
+                        if (!closed && sy0 - sy > 40f) {
+                            closed = true; hold?.cancel(); if (held) onWindNow(0); held = false
+                            down = null; railDown = -1; onOpen(false)
+                        }
+                        if (!ch.pressed) break
+                    }
+                    hold?.cancel()
+                    if (closed) return@awaitEachGesture
+                    if (key != null) {
+                        down = null
+                        view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY_RELEASE)
+                        if (held) onWindNow(0) else onKeyNow(key)
+                    } else if (rail >= 0) {
+                        railDown = -1
+                        when (rail) { 0 -> onStyle(); 1 -> onLid(); else -> onMenu() }
+                    }
+                    touched++
+                }
+        },
+        )
     }
 }

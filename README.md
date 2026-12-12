@@ -18,7 +18,7 @@ No ads, no analytics, no accounts. The code is public so the APK can be download
 > stand in for your own album artwork, which the app takes from the music that's playing or from your library, so your
 > tapes are made from your music. The page's albums have a wide run of covers so the tapes show the range of colours the app picks from art.
 
-![The deck: the green screw opens the library, the red one the track list, the amber button ejects. Tap to play or pause, double-tap for the next label style, swipe to skip, swipe in from the right for the keys](docs/showcase/02-deck.jpg)
+![The deck: the green screw opens the library, the red one the track list, the black guide on the left ejects and the one on the right opens the lids. Tap to play or pause, double-tap for the next label style, swipe to skip, swipe in from the right for the keys](docs/showcase/02-deck.jpg)
 
 ![Eject and load: the tape's top edge tilts up and it slides away, showing the deck underneath](docs/showcase/03-eject.jpg)
 
@@ -85,13 +85,15 @@ photo-real player lids (Sport ’89 and Metal ’02 made way for them). See `rel
   its case slides out; tap the case, or a track on its insert, to load the tape and play.
 - **On the cassette:** tap to play or pause, swipe right for the next track or left for the one before, double-tap for the next label
   style. The red screw at the top right opens the track list.
-- **Eject:** tap the amber button on the deck's left plate (or EJECT in the keys tray). The tape's top edge tilts up,
+- **Eject:** tap the black guide on the deck's left (the eject sign is pressed into it, and it clicks like a key; or EJECT in the keys tray). The tape's top edge tilts up,
   it slides out, and the library comes out. Close it without picking and the tape goes back in.
 - **Tapes and mixtapes:** tap one and it slides down into the deck, its top edge presses home, and it plays.
 - **Keys tray:** swipe in from the right side of the deck. Its `⋯` button opens the menu (Viewer, Artwork,
   Diagnostics).
-- **Player lids:** the keys tray also steps through eleven lids that shut over the cassette. Tap a lid's **OPEN** to
-  swing it away, and **CLOSE LID** at the bottom of the screen to shut it again.
+- **Player lids:** tap the black guide on the deck's right (it has a little lid sign pressed into it) and the lids come up
+  as a grid, each drawn over your own deck and tape, with the one on marked. Tap one to fit it; it drops in and swings
+  shut. It answers through a shut lid too, and "No lid" takes it off. Tap a shut lid's **OPEN** to swing it away and
+  **CLOSE LID** at the bottom to shut it again. The keys tray's **LID** button still steps through them one at a time.
 - **Following another player:** when Namida, HiByMusic or another app starts playing, the cassette shows its track
   and the keys control it. Whatever you play in Cassette Mate itself stays on the deck, paused or not.
 - **Turned end for end:** the deck turns to match.

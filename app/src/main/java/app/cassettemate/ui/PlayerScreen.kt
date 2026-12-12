@@ -2,6 +2,7 @@ package app.cassettemate.ui
 
 import app.cassettemate.cassette.Design
 import kotlin.math.max
+import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.systemGestureExclusion
@@ -123,7 +124,6 @@ private const val BARE_MS = 350L
 /** Held upright, the screen turning for the library keeps the bare deck up for about half a second by itself. */
 private const val BARE_TURNING_MS = 50L
 /** How far above or below the eject button a tap on the left plate still counts, mm. */
-private const val EJECT_HIT = 8f
 
 /** Which label style each album uses, remembered between runs. */
 internal class LabelMemory(ctx: Context) {
@@ -303,6 +303,10 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
         val lidA = remember { Animatable(0f) }          // 0 shut, 1 swung right open
         var lidJob by remember { mutableStateOf<Job?>(null) }
         var keysOpen by remember { mutableStateOf(false) }
+        var lidMenu by remember { mutableStateOf(false) }       // the lids to choose from are out
+        // how far each guide is pushed in under a finger, 0 to 1: the eject guide on the left, the lid guide on the right
+        val pressEject = remember { Animatable(0f) }
+        val pressLid = remember { Animatable(0f) }
         val u = Design.flow(wPx, hPx)   // the mock-up's pixels on this screen
 
         // winding (FF/REW held) and the STOP rewind show their own tape position until the player catches up
@@ -356,8 +360,9 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
                 if (!open) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)   // it clicks shut
             }
         }
-        fun nextLid() {
-            lid = (lid + 1) % LIDS.size
+        /** The lid at [index] in [LIDS] (0 is none): it drops into place, open, and swings shut. */
+        fun chooseLid(index: Int) {
+            lid = index
             val k = LidKind.entries.getOrNull(lid - 1)
             ui.edit().putString("lidName", k?.name ?: "").apply()
             if (k == null) {
@@ -372,6 +377,7 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
             }
             say(LIDS[lid])
         }
+        fun nextLid() = chooseLid((lid + 1) % LIDS.size)
         // Eject: 0 the tape is in the deck, 1 it's gone off the top and the deck is bare.
         val out = remember { Animatable(0f) }
         var ejectJob by remember { mutableStateOf<Job?>(null) }
@@ -499,6 +505,17 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
         var lastTap by remember { mutableLongStateOf(0L) }
         var tapJob by remember { mutableStateOf<Job?>(null) }
 
+        /** 1 if a touch at [o] lands on the eject guide, 2 on the lid guide, else 0: the guides click under a finger. */
+        fun guideAt(o: Offset): Int {
+            if (incoming != null || ejectJob?.isActive == true || keysOpen || lidMenu) return 0
+            val p = toTape(o)
+            return when {
+                (!lidShut() || lidShown == LidKind.CLEAR) && deck.onEject(p.x, p.y) -> 1
+                deck.onLid(p.x, p.y) -> 2
+                else -> 0
+            }
+        }
+
         fun tapAt(o: Offset) {
             if (incoming != null) return landNow()
             if (ejectJob?.isActive == true) return
@@ -527,13 +544,18 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
                 onLibrary()
                 return
             }
-            // the eject button on the deck's left plate, answering over the whole plate beside it. A shut lid covers it,
+            // the eject button: the black guide on the deck's left, glyph and all. A shut lid covers it,
             // all but the clear one: if it can be seen it works, and the lid swings open for the tape.
-            val button = deck.ejectAt
-            if (button != null && (!lidShut() || lidShown == LidKind.CLEAR) && p.x < 0f && abs(p.y - button.second) < EJECT_HIT) {
+            if ((!lidShut() || lidShown == LidKind.CLEAR) && deck.onEject(p.x, p.y)) {
                 tapJob?.cancel(); lastTap = 0
-                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 eject()
+                return
+            }
+            // the lid button: the black guide on the deck's right, the eject button's twin. It opens the lids to choose from,
+            // like the library screw through a shut lid too, so a lid that's on is never in the way of changing it.
+            if (deck.onLid(p.x, p.y)) {
+                tapJob?.cancel(); lastTap = 0
+                lidMenu = true
                 return
             }
             if (!onTape(p) || live() == null) return
@@ -607,6 +629,7 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
         val longOkNow by rememberUpdatedState<(Offset) -> Boolean> { longOk(it) }
         val longNow by rememberUpdatedState<() -> Unit> { longPress() }
         val tapNow by rememberUpdatedState<(Offset) -> Unit> { tapAt(it) }
+        val guideNow by rememberUpdatedState<(Offset) -> Int> { guideAt(it) }
         val swipeNow by rememberUpdatedState<(Offset, Float, Float) -> Unit> { a, b, c -> swipe(a, b, c) }
 
         Canvas(
@@ -615,6 +638,13 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
                     val d = awaitFirstDown()
                     var last = d.position
                     var ended = false
+                    // the eject and lid guides are keys: they click in under a finger, and click back out
+                    val guide = guideNow(d.position)
+                    val guideDown = if (guide == 1) pressEject else pressLid
+                    if (guide != 0) {
+                        view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+                        scope.launch { guideDown.animateTo(1f, tween(45)) }
+                    }
                     if (longOkNow(d.position)) {
                         // held still on the label long enough: the art viewer
                         val r = withTimeoutOrNull(LONG_PRESS_MS) {
@@ -640,6 +670,10 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
                         if (!ch.pressed) break
                     }
                     val dx = last.x - d.position.x; val dy = last.y - d.position.y
+                    if (guide != 0) {
+                        view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY_RELEASE)
+                        scope.launch { guideDown.animateTo(0f, tween(110)) }
+                    }
                     if (abs(dx) < 10 * u && abs(dy) < 10 * u) tapNow(d.position) else swipeNow(d.position, dx, dy)
                 }
             }
@@ -655,12 +689,12 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
                 toTapeFrame(n)
                 val headDrop = (1f - headIn.value) * HEAD_DROP_MM
                 // while a tape flies in from its case, or once it's ejected, the deck is empty
-                if (hideTape || gone > 0f) deck.drawEmpty(n, lamp.value, headDrop)
+                if (hideTape || gone > 0f) deck.drawEmpty(n, lamp.value, headDrop, pressEject.value, pressLid.value)
                 else {
                     deck.drawUnder(n, renderer.opaque, lamp.value, headDrop)
                     renderer.draw(n, pos, dur, now, withBack = false)
                     val (left, right) = Tape.reelAngles(pos, dur)
-                    deck.drawOver(n, lamp.value, left, right)
+                    deck.drawOver(n, lamp.value, left, right, pressEject.value, pressLid.value)
                 }
                 if (!hideTape && gone > 0f && gone < 1f) {
                     // the ejected tape, over the bare deck
@@ -683,6 +717,44 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
         Box(Modifier.align(Alignment.CenterStart).width(40.dp).height(200.dp).systemGestureExclusion())
         Box(Modifier.align(Alignment.CenterEnd).width(40.dp).height(200.dp).systemGestureExclusion())
 
+        // the lids menu: each lid drawn as it would sit on this player (drawn the first time it's opened, then kept)
+        var lidThumbs by remember(fw, fh, s) { mutableStateOf<List<Bitmap?>>(emptyList()) }
+        DisposableEffect(fw, fh, s) { onDispose { lidThumbs.forEach { it?.recycle() } } }
+        LaunchedEffect(lidMenu, fw, fh, s) {
+            if (!lidMenu || lidThumbs.isNotEmpty()) return@LaunchedEffect
+            val vw = fw / s; val vh = fh / s
+            val tw = 520; val th = (tw * vh / vw).roundToInt().coerceAtLeast(1)
+            val k = tw / vw
+            // the deck as it is now, with the tape in it: what each lid is put over
+            val backdrop = Bitmap.createBitmap(tw, th, Bitmap.Config.ARGB_8888)
+            android.graphics.Canvas(backdrop).apply {
+                drawBitmap(parts.background, null, android.graphics.Rect(0, 0, tw, th), android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
+                scale(k, k); translate(-(Tape.W / 2 - vw / 2), -(Tape.H / 2 - vh / 2))
+                val at = android.os.SystemClock.elapsedRealtime()
+                val p0 = info?.positionNow(at) ?: 0L
+                parts.renderer.draw(this, p0, info?.durationMs ?: 0L, at, withBack = false)
+                val (l, r) = Tape.reelAngles(p0, info?.durationMs ?: 0L)
+                deck.drawOver(this, 1f, l, r)
+            }
+            val made = mutableListOf<Bitmap?>(backdrop)   // no lid: the deck itself
+            lidThumbs = made.toList()
+            for (kind in LidKind.entries) {
+                made += withContext(Dispatchers.Default) {
+                    runCatching {
+                        val lr = LidRenderer(kind, vw, vh, k, ctx.assets)
+                        backdrop.copy(Bitmap.Config.ARGB_8888, true).also { b ->
+                            android.graphics.Canvas(b).apply {
+                                scale(k, k); translate(-(Tape.W / 2 - vw / 2), -(Tape.H / 2 - vh / 2))
+                                lr.draw(this, 0f, 1e5f)
+                            }
+                            lr.release()
+                        }
+                    }.getOrNull()
+                }
+                lidThumbs = made.toList()
+            }
+        }
+
         // the keys tray's rail buttons sit on the edge where the home bar goes when the player's held upright
         DisposableEffect(keysOpen) { HomeBar.blocked.value = keysOpen; onDispose { HomeBar.blocked.value = false } }
         KeysShelf(
@@ -698,6 +770,15 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
 
         // the player's own media buttons, shown pressing a bar of keys along the top of the deck
         if (!upright) MediaKeyBar(u, wPx, { live()?.isPlaying == true }, Hold.turn.intValue)
+
+        AnimatedVisibility(lidMenu, enter = fadeIn(tween(160)), exit = fadeOut(tween(140))) {
+            LidMenu(
+                names = listOf("No lid") + LidKind.entries.map { it.title }, thumbs = lidThumbs, selected = lid, aspect = fw / fh,
+                upright = upright,
+                onPick = { i -> lidMenu = false; if (i != lid) chooseLid(i) },
+                onClose = { lidMenu = false },
+            )
+        }
 
         AnimatedVisibility(viewing && art != null, enter = fadeIn(tween(180)), exit = fadeOut(tween(180))) {
             // the art stays on screen while it fades out, even if the track changes underneath
