@@ -18,6 +18,24 @@ No ads, no analytics, no accounts. The code is public so the APK can be download
 > stand in for your own album artwork, which the app takes from the music that's playing or from your library, so your
 > tapes are made from your music. The page's albums have a wide run of covers so the tapes show the range of colours the app picks from art.
 
+![Picking an album: its case slides out of the rack, opens, and the tape drops into the deck and starts](docs/showcase/load.gif)
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/showcase/eject.gif" alt="Eject: the left guide clicks in, the tape lifts out, and later drops back in"><br><b>Eject.</b> The left guide clicks in and the tape lifts out.</td>
+    <td width="50%"><img src="docs/showcase/labels.gif" alt="Double-tapping the cassette steps through the label styles"><br><b>Labels.</b> Double-tap for the next style, remembered for each album.</td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/showcase/lids.gif" alt="Choosing a lid from the lids menu, opening it by its latch and shutting it again"><br><b>Lids.</b> The right guide opens the menu; a latch opens the lid.</td>
+    <td width="50%"><img src="docs/showcase/keys.gif" alt="Swiping in the tray of piano keys and pressing pause and play"><br><b>Keys.</b> Swipe in from the right for the deck's own keys.</td>
+  </tr>
+</table>
+
+![The level meter at the end of a long phone screen, switched off and on by its button](docs/showcase/meter.gif)
+
+**Level meter.** Left and right lamps on screens with room to spare, for music the app plays itself. *Coming in the next
+release.*
+
 ![The deck: the green screw opens the library, the red one the track list, the black guide on the left ejects and the one on the right opens the lids menu. Tap to play or pause, double-tap for the next label style, swipe to skip, swipe in from the right for the keys](docs/showcase/02-deck.jpg)
 
 ![Eject and load: the tape's top edge tilts up and it slides away, showing the deck underneath](docs/showcase/03-eject.jpg)

@@ -202,10 +202,10 @@ class ShowcaseShots {
         return b
     }
 
-    private lateinit var library: Library
-    private val covers = HashMap<String, Bitmap>()
+    internal lateinit var library: Library
+    internal val covers = HashMap<String, Bitmap>()
 
-    private fun build() {
+    internal fun build() {
         Fonts.init(ctx.assets)
         Finds.init(ctx)
         Lettering.init(ctx)

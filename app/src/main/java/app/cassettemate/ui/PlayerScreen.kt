@@ -838,7 +838,10 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
 
         AnimatedVisibility(badge != null, Modifier.align(Alignment.Center), enter = fadeIn() + scaleIn(initialScale = .8f), exit = fadeOut()) {
             Box(Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp)).background(Color(0xCC000000)).padding(horizontal = 22.dp, vertical = 14.dp)) {
-                Text(badge ?: "", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                // the words stay on it while it fades out, or it shrinks to an empty little square
+                val said = remember { arrayOf("") }
+                badge?.let { said[0] = it }
+                Text(said[0], color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
             }
         }
     }

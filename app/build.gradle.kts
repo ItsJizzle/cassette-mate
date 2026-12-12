@@ -81,7 +81,7 @@ android {
                 (project.findProperty("deck") as String?)?.let { p -> it.systemProperty("deck", p) }
                 (project.findProperty("caseCover") as String?)?.let { p -> it.systemProperty("caseCover", p) }
             } else {
-                it.exclude("**/RenderShots*"); it.exclude("**/CaseShots*"); it.exclude("**/InsertShots*"); it.exclude("**/KeyBarShots*")
+                it.exclude("**/RenderShots*"); it.exclude("**/CaseShots*"); it.exclude("**/InsertShots*"); it.exclude("**/KeyBarShots*"); it.exclude("**/ShowcaseGifs*")
             }
         }
     }
