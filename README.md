@@ -109,6 +109,11 @@ photo-real player lids (Sport ’89 and Metal ’02 made way for them). See `rel
 - **Eject:** tap the black guide on the deck's left (the eject sign is pressed into it, and it clicks like a key; or EJECT in the keys tray). The tape's top edge tilts up,
   it slides out, and the library comes out. Close it without picking and the tape goes back in.
 - **Tapes and mixtapes:** tap one and it slides down into the deck, its top edge presses home, and it plays.
+- **Audiobooks and podcasts** *(coming in the next release)*: they sit in the rack with your albums, and a **Books**
+  button along the bottom shows just them. Each one stays where you put it down, whatever you play in between. In a
+  book, REW and FF (or a swipe, or headphone buttons) move 30 seconds instead of changing track, and STOP keeps the
+  place. They're recognised by Android's own mark, `.m4b` files, the genre tag, or an **Audiobooks** or **Podcasts**
+  folder; press and hold any spine to file it under Books yourself, or take it out.
 - **Keys tray:** swipe in from the right side of the deck. Its `⋯` button opens the menu (Viewer, Settings,
   Diagnostics).
 - **Player lids:** tap the black guide on the deck's right (it has a little lid sign pressed into it) and the lids come up

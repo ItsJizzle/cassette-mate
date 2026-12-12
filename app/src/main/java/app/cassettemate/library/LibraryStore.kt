@@ -79,11 +79,14 @@ class LibraryStore private constructor(private val app: Context) {
             add(MediaStore.Audio.Media._ID); add(MediaStore.Audio.Media.DATA); add(MediaStore.Audio.Media.TITLE)
             add(MediaStore.Audio.Media.ARTIST); add(MediaStore.Audio.Media.ALBUM); add("album_artist")
             add(MediaStore.Audio.Media.TRACK); add(MediaStore.Audio.Media.DURATION); add(MediaStore.Audio.Media.MIME_TYPE)
+            add(MediaStore.Audio.Media.IS_PODCAST); add(MediaStore.Audio.Media.IS_AUDIOBOOK)
             if (q30) { add(MediaStore.Audio.Media.CD_TRACK_NUMBER); add(MediaStore.Audio.Media.DISC_NUMBER); add(MediaStore.Audio.Media.GENRE) }
         }.toTypedArray()
         val tracks = ArrayList<Track>()
         app.contentResolver.query(
-            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, cols, "${MediaStore.Audio.Media.IS_MUSIC} != 0", null, null,
+            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, cols,
+            "${MediaStore.Audio.Media.IS_MUSIC} != 0 OR ${MediaStore.Audio.Media.IS_PODCAST} != 0 OR ${MediaStore.Audio.Media.IS_AUDIOBOOK} != 0",
+            null, null,
         )?.use { c ->
             fun s(name: String) = c.getColumnIndex(name).takeIf { it >= 0 }?.let { c.getString(it) }
             while (c.moveToNext()) {
@@ -105,11 +108,27 @@ class LibraryStore private constructor(private val app: Context) {
                     durationMs = s(MediaStore.Audio.Media.DURATION)?.toLongOrNull() ?: 0L,
                     mime = s(MediaStore.Audio.Media.MIME_TYPE),
                     genre = if (q30) s(MediaStore.Audio.Media.GENRE) else null,
+                    book = looksLikeBook(
+                        path, if (q30) s(MediaStore.Audio.Media.GENRE) else null,
+                        s(MediaStore.Audio.Media.IS_PODCAST) == "1" || s(MediaStore.Audio.Media.IS_AUDIOBOOK) == "1",
+                    ),
                 )
             }
         }
         // the media index on Android 12 has no year for these files, so read it from the first track's own tags
-        return Library(buildAlbums(tracks) { key, first -> if (key in knownYears) knownYears[key] else readYear(first.path) })
+        return Library(buildAlbums(tracks, ::filed) { key, first -> if (key in knownYears) knownYears[key] else readYear(first.path) })
+    }
+
+    /** What the user has said about an album being a book, if anything. */
+    private fun filed(key: String): Boolean? = app.getSharedPreferences("books", Context.MODE_PRIVATE)
+        .takeIf { it.contains(key) }?.getBoolean(key, false)
+
+    /** File [album] under Books, or take it out: for a book whose files don't say what they are (or the other way). */
+    fun fileAsBook(album: Album, book: Boolean) {
+        app.getSharedPreferences("books", Context.MODE_PRIVATE).edit().putBoolean(album.key, book).apply()
+        val lib = Library(_library.value.albums.map { if (it.key == album.key) it.copy(book = book) else it })
+        _library.value = lib
+        scope.launch { save(lib) }
     }
 
     private fun readYear(path: String): Int? = runCatching {
@@ -117,7 +136,8 @@ class LibraryStore private constructor(private val app: Context) {
             try {
                 setDataSource(path)
                 yearOf(extractMetadata(MediaMetadataRetriever.METADATA_KEY_YEAR))
-                    ?: yearOf(extractMetadata(MediaMetadataRetriever.METADATA_KEY_DATE))
+                    // an .mp4 or .m4b with no date of its own answers 1904, where its clock starts
+                    ?: yearOf(extractMetadata(MediaMetadataRetriever.METADATA_KEY_DATE))?.takeIf { it != 1904 }
             } finally { release() }
         }
     }.getOrNull()
@@ -133,12 +153,12 @@ class LibraryStore private constructor(private val app: Context) {
 
         fun toJson(lib: Library): JSONObject = JSONObject().put("v", 1).put("albums", JSONArray().apply {
             lib.albums.forEach { a ->
-                put(JSONObject().put("key", a.key).put("title", a.title).put("artist", a.artist).put("year", a.year ?: 0)
+                put(JSONObject().put("key", a.key).put("title", a.title).put("artist", a.artist).put("year", a.year ?: 0).put("book", a.book)
                     .put("folder", a.folder).put("tracks", JSONArray().apply {
                         a.tracks.forEach { t ->
                             put(JSONObject().put("id", t.id).put("path", t.path).put("title", t.title).put("artist", t.artist ?: "")
                                 .put("album", t.album ?: "").put("albumArtist", t.albumArtist ?: "").put("disc", t.disc).put("no", t.no)
-                                .put("dur", t.durationMs).put("mime", t.mime ?: "").put("genre", t.genre ?: ""))
+                                .put("dur", t.durationMs).put("mime", t.mime ?: "").put("genre", t.genre ?: "").put("book", t.book))
                         }
                     }))
             }
@@ -155,8 +175,8 @@ class LibraryStore private constructor(private val app: Context) {
                     (0 until ts.length()).map { j ->
                         val t = ts.getJSONObject(j)
                         Track(t.getLong("id"), t.getString("path"), t.getString("title"), t.str("artist"), t.str("album"), t.str("albumArtist"),
-                            t.getInt("disc"), t.getInt("no"), t.getLong("dur"), t.str("mime"), t.str("genre"))
-                    })
+                            t.getInt("disc"), t.getInt("no"), t.getLong("dur"), t.str("mime"), t.str("genre"), t.optBoolean("book"))
+                    }, a.optBoolean("book"))
             })
         }
     }

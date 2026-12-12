@@ -93,6 +93,7 @@ import app.cassettemate.library.LibraryStore
 import app.cassettemate.library.Permissions
 import app.cassettemate.playback.AudioReport
 import app.cassettemate.playback.OwnPlayer
+import app.cassettemate.playback.Places
 import app.cassettemate.media.MediaListenerService
 import app.cassettemate.media.SessionInfo
 import app.cassettemate.media.SessionWatcher
@@ -218,7 +219,10 @@ fun AppRoot(watcher: SessionWatcher) {
                 ) {
                     LibraryScreen(
                         library, libStatus, libActive, libActive?.art, open = libOpen,
-                        onPlay = { a -> pick(a.tracks.firstOrNull()?.id) { OwnPlayer.prepareAlbum(ctx, a) } },
+                        onPlay = { a ->
+                            val at = if (a.book) Places.load(ctx, a).index else 0
+                            pick(a.tracks.getOrNull(at)?.id) { OwnPlayer.prepareAlbum(ctx, a, at) }
+                        },
                         onPlaylist = { pl ->
                             pick(pl.tracks.firstOrNull { library.find(it.id) != null }?.id) { OwnPlayer.preparePlaylist(ctx, pl, library) }
                         },
@@ -230,8 +234,12 @@ fun AppRoot(watcher: SessionWatcher) {
                 case?.let { open ->
                     val (a, r) = open
                     key(a.key) {
+                        // worked out before the call, never in a branch inside it: the branch changed as the tape loaded,
+                        // which rebuilt the case and lost the animation
+                        val savedAt = remember { if (a.book) Places.load(ctx, a).index else 0 }
                         CaseScreen(
                             a, r, nowIndex = if (ownNow?.first?.key == a.key) ownNow.second else -1,
+                            resumeIndex = if (a.book && ownNow?.first?.key == a.key) ownNow.second else savedAt,
                             onShown = { caseUpFor = open },
                             onPrepare = { ti -> OwnPlayer.prepareAlbum(ctx, a, ti) },
                             onFly = { landing = a; libQuiet = true; libOpen = false },
@@ -383,7 +391,12 @@ private fun ViewerScreen(state: ViewerState, watcher: SessionWatcher) {
     }
     val ctx = LocalContext.current
     val haptic = LocalHapticFeedback.current
-    val send = { t: Transport -> haptic.performHapticFeedback(HapticFeedbackType.LongPress); watcher.send(s.pkg, t) }
+    // our own books keep their place: STOP only stops
+    val keep = s.own && s.mediaId?.toLongOrNull()?.let { LibraryStore.get(ctx).library.value.find(it) }?.first?.book == true
+    val send = { t: Transport ->
+        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        watcher.send(s.pkg, if (keep && t == Transport.STOP) Transport.PAUSE else t)
+    }
     // swipe left for the next track, right for the previous one
     var drag by remember { mutableStateOf(0f) }
     Row(

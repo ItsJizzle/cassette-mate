@@ -119,6 +119,7 @@ fun CaseScreen(
     onDone: () -> Unit,
     onLibrary: () -> Unit,
     onShown: () -> Unit = {},
+    resumeIndex: Int = 0,   // the track a tap on the case starts from: where a book was put down
 ) {
     val ctx = LocalContext.current
     var frontTick by remember(album.key) { mutableStateOf(0) }
@@ -162,7 +163,7 @@ fun CaseScreen(
         val b = built
         // while the cover loads the rack stays in view (it's only a moment), but taps wait for the case
         if (d == null || b == null) { Box(Modifier.fillMaxSize().pointerInput(Unit) { awaitEachGesture { awaitFirstDown().consume() } }); return@BoxWithConstraints }
-        CaseStage(album, d, b, wPx, hPx, from, nowIndex, { loadingTape = true; onPrepare(it) }, onFly, onDone, onLibrary) {
+        CaseStage(album, d, b, wPx, hPx, from, nowIndex, resumeIndex, { loadingTape = true; onPrepare(it) }, onFly, onDone, onLibrary) {
             Fronts.next(ctx, album); frontTick++
         }
     }
@@ -198,7 +199,7 @@ private suspend fun buildCase(album: Album, d: CaseData, wPx: Float, hPx: Float,
 @Composable
 private fun CaseStage(
     album: Album, d: CaseData, built: CaseBuilt, wPx: Float, hPx: Float, from: androidx.compose.ui.geometry.Rect?, nowIndex: Int,
-    onPrepare: (Int) -> Unit, onFly: () -> Unit, onDone: () -> Unit, onLibrary: () -> Unit, onFront: () -> Unit,
+    resumeIndex: Int, onPrepare: (Int) -> Unit, onFly: () -> Unit, onDone: () -> Unit, onLibrary: () -> Unit, onFront: () -> Unit,
 ) {
     val density = LocalDensity.current
     fun dp(px: Float) = with(density) { px.toDp() }
@@ -337,7 +338,7 @@ private fun CaseStage(
                     dy > 120 * u && abs(dy) > abs(dx) -> libNow()
                     abs(dx) < 10 * u && abs(dy) < 10 * u -> {
                         if (back != null) cr.trackAt(back.second, scroll)?.let { loadNow(it) }
-                        else if (cr.hits(st, down.position.x, down.position.y) && cr.frontShowing(st)) loadNow(0)
+                        else if (cr.hits(st, down.position.x, down.position.y) && cr.frontShowing(st)) loadNow(resumeIndex)
                     }
                 }
             }

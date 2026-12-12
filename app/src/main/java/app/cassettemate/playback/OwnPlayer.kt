@@ -53,11 +53,21 @@ object OwnPlayer {
         }
     }
 
+    /** Where in its [index]th track to start: the top, unless it's a book that was put down part way through it. */
+    private fun startAt(ctx: Context, p: Player, album: Album, index: Int): Long {
+        if (!album.book) return 0L
+        val here = p.currentMediaItem?.mediaId == album.tracks[index].id.toString()
+        val at = if (here) p.currentPosition else Places.load(ctx, album).takeIf { it.index == index }?.positionMs ?: 0L
+        return if (Places.finished(album, index, at)) 0L else at.coerceAtLeast(0)
+    }
+
     /** Load [album] from its [index]th track without starting it (the tape is still on its way to the deck). */
     fun prepareAlbum(ctx: Context, album: Album, index: Int = 0) = queued(ctx, { album.toMediaItems() }) { c, items ->
         c.pause()
+        val i = index.coerceIn(0, album.tracks.size - 1)
+        val from = startAt(ctx, c, album, i)
         Resume.playlist = null
-        c.setMediaItems(items, index.coerceIn(0, album.tracks.size - 1), 0L)
+        c.setMediaItems(items, i, from)
         c.repeatMode = Player.REPEAT_MODE_OFF
         c.shuffleModeEnabled = false
         c.prepare()
@@ -68,8 +78,10 @@ object OwnPlayer {
 
     /** Play [album] from its [index]th track, straight through. */
     fun playAlbum(ctx: Context, album: Album, index: Int = 0) = queued(ctx, { album.toMediaItems() }) { c, items ->
+        val i = index.coerceIn(0, album.tracks.size - 1)
+        val from = startAt(ctx, c, album, i)
         Resume.playlist = null
-        c.setMediaItems(items, index.coerceIn(0, album.tracks.size - 1), 0L)
+        c.setMediaItems(items, i, from)
         c.repeatMode = Player.REPEAT_MODE_OFF
         c.shuffleModeEnabled = false
         c.prepare()

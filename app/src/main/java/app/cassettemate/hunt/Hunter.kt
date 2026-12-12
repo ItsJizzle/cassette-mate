@@ -59,19 +59,22 @@ object Hunter {
     private fun run(ctx: Context, force: Boolean) {
         val lib = LibraryStore.get(ctx).library.value
         if (lib.isEmpty) return
-        val total = lib.artists.size + lib.albums.size
+        // books and podcasts aren't looked up: an author would be taken for a band of the same name
+        val artists = lib.artists.filter { ar -> ar.albums.any { !it.book } }
+        val albums = lib.albums.filter { !it.book }
+        val total = artists.size + albums.size
         var done = 0
         progress.value = Progress(true, 0, total)
         var note = ""
         var discogsOk = HuntSettings.discogs(ctx) != null
         catchUpSaves(ctx, lib)
         try {
-            for (ar in lib.artists) {
+            for (ar in artists) {
                 if (!HuntSettings.online(ctx)) throw Stop("Lookups switched off")
                 skipOnError("artist ${ar.name}") { artist(ctx, ar, force) }
                 progress.value = Progress(true, ++done, total)
             }
-            for (a in lib.albums) {
+            for (a in albums) {
                 if (!HuntSettings.online(ctx)) throw Stop("Lookups switched off")
                 try {
                     skipOnError("album ${a.title}") { album(ctx, a, force, discogsOk) }

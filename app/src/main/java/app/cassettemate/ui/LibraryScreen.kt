@@ -16,7 +16,12 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import android.widget.Toast
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -153,7 +158,7 @@ private fun styleOf(o: Organiser): OrgStyle = when (o) {
     )
 }
 
-enum class LibTab(val title: String) { ALBUMS("Albums"), ARTISTS("Artists"), PLAYLISTS("Playlists"), TAPES("Tapes") }
+enum class LibTab(val title: String) { ALBUMS("Albums"), ARTISTS("Artists"), PLAYLISTS("Playlists"), TAPES("Tapes"), BOOKS("Books") }
 
 fun loadOrganiser(ctx: Context) = Organiser.entries.getOrElse(ctx.getSharedPreferences("ui", Context.MODE_PRIVATE).getInt("org", 0)) { Organiser.WOOD }
 
@@ -185,6 +190,16 @@ fun LibraryScreen(
     var org by remember { mutableStateOf(loadOrganiser(ctx)) }
     var tab by remember { mutableStateOf(LibTab.entries.getOrElse(ui.getInt("libTab", 0)) { LibTab.ALBUMS }) }
     var artistFilter by remember { mutableStateOf<String?>(null) }
+    // Books is only there when there are some
+    val hasBooks = remember(library) { library.albums.any { it.book } }
+    val tabs = LibTab.entries.filter { it != LibTab.BOOKS || hasBooks }
+    val shown = if (tab in tabs) tab else LibTab.ALBUMS
+    val haptic = LocalHapticFeedback.current
+    fun fileBook(a: Album) {
+        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        LibraryStore.get(ctx).fileAsBook(a, !a.book)
+        Toast.makeText(ctx, if (a.book) "Taken out of Books" else "Filed under Books", Toast.LENGTH_SHORT).show()
+    }
     val st = styleOf(org)
     val grid = rememberLazyGridState()
     BackHandler(enabled = open) { if (artistFilter != null) artistFilter = null else onClose() }
@@ -205,7 +220,9 @@ fun LibraryScreen(
         fun d(px: Float): Dp = with(density) { px.toDp() }
         val navH = 84 * u
         // on a squarer screen the three tabs give up a little width so the pill at the end isn't pushed off the edge
-        val tabW = ((wPx / u - 60f - 250f - 36f - 14f * 5 - 24f) / LibTab.entries.size).coerceIn(120f, 200f)
+        val tabW = ((wPx / u - 60f - 250f - 36f - 14f * (tabs.size + 1) - 24f) / tabs.size).coerceIn(120f, 200f)
+        // upright there's less to go round: a fifth tab takes its room from the others
+        val tabUp = ((wPx / u - 28f - 56f - 60f - 8f * (tabs.size + 1)) / tabs.size).coerceAtMost(128f)
         val shelves = if (portrait) 11 else 6      // how many slots tall the rack is
         val rowH = (hPx - navH - 16 * u) / shelves
         val close by rememberUpdatedState(onClose)
@@ -248,9 +265,10 @@ fun LibraryScreen(
                     else -> null
                 }
                 if (empty != null) EmptyState(empty, st, u, onAllow)
-                else when (tab) {
-                    LibTab.ALBUMS -> {
-                        val list = artistFilter?.let { n -> library.albums.filter { it.artist.equals(n, true) } } ?: library.albums
+                else when (shown) {
+                    LibTab.ALBUMS, LibTab.BOOKS -> {
+                        val list = if (shown == LibTab.BOOKS) library.albums.filter { it.book }
+                        else artistFilter?.let { n -> library.albums.filter { it.artist.equals(n, true) } } ?: library.albums
                         LazyVerticalGrid(
                             GridCells.Fixed(if (portrait) 1 else 2), state = grid, modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(start = d(pad), end = d(pad), top = d(16 * u), bottom = d(30 * u)),
@@ -262,7 +280,7 @@ fun LibraryScreen(
                                     RackHead(n, library.artists.firstOrNull { it.name.equals(n, true) }, st, rowH, u) { artistFilter = null }
                                 }
                             }
-                            items(list, key = { it.key }) { a -> Slot(st, rowH, u) { Spine(a, rowH, u) { r -> onOpen(a, r) } } }
+                            items(list, key = { it.key }) { a -> Slot(st, rowH, u) { Spine(a, rowH, u, { fileBook(a) }) { r -> onOpen(a, r) } } }
                             items(emptySlots(list.size, if (portrait) 1 else 2, shelves - if (artistFilter != null) 1 else 0)) { Slot(st, rowH, u) {} }
                         }
                     }
@@ -313,8 +331,8 @@ fun LibraryScreen(
                         org = org.next(); ui.edit().putInt("org", org.ordinal).apply()
                     }
                     if (!portrait) Spacer(Modifier.weight(1f))
-                    for (t in LibTab.entries) {
-                        NavButton(t.title, tab == t, st, u, d(if (portrait) 128 * u else tabW * u)) {
+                    for (t in tabs) {
+                        NavButton(t.title, shown == t, st, u, d(if (portrait) tabUp * u else tabW * u)) {
                             tab = t; artistFilter = null; ui.edit().putInt("libTab", t.ordinal).apply()
                         }
                     }
@@ -389,7 +407,8 @@ private fun Slot(st: OrgStyle, rowH: Float, u: Float, content: @Composable () ->
 }
 
 @Composable
-private fun Spine(a: Album, rowH: Float, u: Float, onClick: (androidx.compose.ui.geometry.Rect) -> Unit) {
+@OptIn(ExperimentalFoundationApi::class)
+private fun Spine(a: Album, rowH: Float, u: Float, onHold: () -> Unit, onClick: (androidx.compose.ui.geometry.Rect) -> Unit) {
     var bounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
     val density = LocalDensity.current
     fun d(px: Float) = with(density) { px.toDp() }
@@ -409,7 +428,7 @@ private fun Spine(a: Album, rowH: Float, u: Float, onClick: (androidx.compose.ui
     Row(
         Modifier.fillMaxSize().onGloballyPositioned { bounds = it.boundsInRoot() }.graphicsLayer { translationX = slide }
             .clip(RoundedCornerShape(d(3 * u))).background(bg)
-            .clickable(press, indication = null) { onClick(bounds) }
+            .combinedClickable(press, indication = null, onLongClick = onHold) { onClick(bounds) }
             .drawWithContent {
                 drawContent()
                 drawRect(Brush.verticalGradient(

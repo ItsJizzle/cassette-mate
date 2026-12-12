@@ -16,6 +16,7 @@ data class Track(
     val durationMs: Long,
     val mime: String?,
     val genre: String? = null,  // the genre tag (Android 11+ reads it into the media index)
+    val book: Boolean = false,  // part of an audiobook or a podcast (see [looksLikeBook])
 ) {
     val folder: String get() = path.substringBeforeLast('/', "")
     val fileName: String get() = path.substringAfterLast('/')
@@ -28,6 +29,7 @@ data class Album(
     val year: Int?,
     val folder: String,
     val tracks: List<Track>,
+    val book: Boolean = false,  // an audiobook or podcast: it keeps its own place, and REW and FF move in seconds
 ) {
     val durationMs: Long get() = tracks.sumOf { it.durationMs }
     val discs: Int get() = tracks.maxOfOrNull { it.disc } ?: 1
@@ -84,18 +86,44 @@ val TRACK_ORDER: Comparator<Track> = compareBy<Track> { it.disc }
     .thenBy { if (it.no > 0) it.no else Int.MAX_VALUE }
     .thenBy { it.fileName.lowercase() }
 
-/** Groups tracks into albums (by album folder and album name) and orders everything. [years] maps an album key to its year. */
-fun buildAlbums(tracks: List<Track>, years: (key: String, first: Track) -> Int? = { _, _ -> null }): List<Album> =
-    tracks.groupBy { albumFolder(it.folder) + "|" + (it.album ?: "").lowercase() }
+private val BOOK_GENRE = Regex("audio[ -]?book|spoken|podcast", RegexOption.IGNORE_CASE)
+private val BOOK_FOLDERS = setOf("audiobooks", "audiobook", "audio books", "podcasts")
+
+/** Whether a file is an audiobook or podcast: Android's own mark, its type, its genre tag or the folder it's in. */
+fun looksLikeBook(path: String, genre: String?, marked: Boolean): Boolean =
+    marked || path.endsWith(".m4b", ignoreCase = true) || genre?.let { BOOK_GENRE.containsMatchIn(it) } == true ||
+        path.split('/').dropLast(1).any { it.trim().lowercase() in BOOK_FOLDERS }
+
+/** Folders that hold all sorts: a book file lying loose in one is a book by itself, not part of one named after the folder. */
+private val SHELVES = BOOK_FOLDERS + setOf("books", "music", "download", "downloads")
+
+private fun loose(t: Track): Boolean {
+    if (!t.book) return false
+    val name = albumFolder(t.folder).substringAfterLast('/')
+    // with no album tag, Android names the album after the folder
+    return name.trim().lowercase() in SHELVES && (t.album.isNullOrBlank() || t.album.equals(name, ignoreCase = true))
+}
+
+/**
+ * Groups tracks into albums (by album folder and album name) and orders everything. [years] maps an album key to its
+ * year; [filed] says whether the user has filed an album as a book (or not), over what its files look like.
+ */
+fun buildAlbums(
+    tracks: List<Track>,
+    filed: (key: String) -> Boolean? = { null },
+    years: (key: String, first: Track) -> Int? = { _, _ -> null },
+): List<Album> =
+    tracks.groupBy { albumFolder(it.folder) + "|" + if (loose(it)) it.fileName.lowercase() else (it.album ?: "").lowercase() }
         .map { (key, ts) ->
             val sorted = ts.sortedWith(TRACK_ORDER)
             val first = sorted.first()
             val folder = albumFolder(first.folder)
-            val title = first.album?.takeIf { it.isNotBlank() } ?: folder.substringAfterLast('/').trim()
+            val title = if (loose(first)) first.title
+                else first.album?.takeIf { it.isNotBlank() } ?: folder.substringAfterLast('/').trim()
             val artist = ts.firstNotNullOfOrNull { it.albumArtist?.takeIf { a -> a.isNotBlank() } }
                 ?: ts.mapNotNull { it.artist?.takeIf { a -> a.isNotBlank() && a != "<unknown>" } }.distinct().let {
                     when (it.size) { 0 -> "Unknown artist"; 1 -> it[0]; else -> "Various Artists" }
                 }
-            Album(key, title, artist, years(key, first), folder, sorted)
+            Album(key, title, artist, years(key, first), folder, sorted, filed(key) ?: (ts.count { it.book } * 2 > ts.size))
         }
         .sortedWith(compareBy<Album> { sortName(it.artist) }.thenBy { it.year ?: Int.MAX_VALUE }.thenBy { it.title.lowercase() })

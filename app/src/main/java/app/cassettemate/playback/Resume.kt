@@ -14,6 +14,7 @@ object Resume {
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("resume", Context.MODE_PRIVATE)
 
     fun save(ctx: Context, p: Player) {
+        if (playlist == null) Places.save(ctx, p.currentMediaItem?.mediaId, p.currentPosition)
         val id = p.currentMediaItem?.mediaId?.toLongOrNull() ?: return
         val (album, index) = LibraryStore.get(ctx).library.value.find(id) ?: return
         prefs(ctx).edit().putString("album", album.key).putInt("index", index).putLong("pos", p.currentPosition)

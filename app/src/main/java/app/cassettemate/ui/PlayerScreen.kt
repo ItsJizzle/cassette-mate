@@ -88,6 +88,7 @@ import app.cassettemate.cassette.CassetteRenderer
 import app.cassettemate.cassette.DeckRenderer
 import app.cassettemate.cassette.Ballistics
 import app.cassettemate.cassette.LevelMeter
+import app.cassettemate.playback.BOOK_SKIP_MS
 import app.cassettemate.playback.Levels
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
@@ -479,10 +480,13 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             say(if (now.isPlaying) "❚❚" else "▶")
         }
+        /** Whether what's on the deck is one of our own audiobooks or podcasts. */
+        fun onBook() = live()?.takeIf { it.own }?.mediaId?.toLongOrNull()?.let { library.find(it) }?.first?.book == true
         fun skip(dir: Int) {
             val pkg = live()?.pkg ?: return
+            val book = onBook()   // where these move by seconds, not tracks (the player does that: see BookPlayer)
             watcher.send(pkg, if (dir > 0) Transport.NEXT else Transport.PREVIOUS)
-            say(if (dir > 0) "▶▶|" else "|◀◀")
+            say(if (book) (if (dir > 0) "+" else "−") + "${BOOK_SKIP_MS / 1000} s" else if (dir > 0) "▶▶|" else "|◀◀")
         }
         /** The tape lifts out and away, the bare deck shows for a moment, then the library comes out for another. */
         fun eject() {
@@ -505,7 +509,7 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
             when (k) {
                 Key.PLAY -> play()
                 Key.PAUSE -> if (now.isPlaying) watcher.send(pkg, Transport.PAUSE) else if (now.stateCode == PlaybackState.STATE_PAUSED) play()
-                Key.STOP -> {
+                Key.STOP -> if (onBook()) watcher.send(pkg, Transport.PAUSE) else {   // a book keeps its place
                     watcher.send(pkg, Transport.STOP)
                     stopped = true
                     // the packs wind back to the start

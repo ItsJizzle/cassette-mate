@@ -67,13 +67,19 @@ class PlaybackService : MediaSessionService() {
             this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val s = MediaSession.Builder(this, player).setSessionActivity(open).setBitmapLoader(CacheBitmapLoader(SessionArt)).build()
+        val s = MediaSession.Builder(this, BookPlayer(player) { LibraryStore.get(this).library.value }).setSessionActivity(open).setBitmapLoader(CacheBitmapLoader(SessionArt)).build()
         session = s
         OwnSession.token.value = s.platformToken
         restore(player)
         player.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = Resume.save(this@PlaybackService, player)
             override fun onIsPlayingChanged(isPlaying: Boolean) = Resume.save(this@PlaybackService, player)
+            // a book's place is also kept as it's left: wound while paused, or its tape swapped for another
+            override fun onPositionDiscontinuity(old: Player.PositionInfo, new: Player.PositionInfo, reason: Int) {
+                if (Resume.playlist != null) return
+                Places.save(this@PlaybackService, old.mediaItem?.mediaId, old.positionMs)
+                Places.save(this@PlaybackService, new.mediaItem?.mediaId, new.positionMs)
+            }
         })
         // keep the place every few seconds while playing, so a crash or reboot loses little
         scope.launch { while (isActive) { delay(10_000); if (player.isPlaying) Resume.save(this@PlaybackService, player) } }
