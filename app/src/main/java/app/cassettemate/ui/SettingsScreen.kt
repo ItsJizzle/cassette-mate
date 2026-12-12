@@ -104,6 +104,8 @@ internal fun SettingsScreen(library: Library) {
                 }
             }
         }
+        item { Heading("Level meter") }
+        item { MeterCard() }
         item { Heading("App icon") }
         item { Card { AppIconPicker() } }
         item { Heading("Artwork") }
@@ -170,6 +172,24 @@ internal fun SettingsScreen(library: Library) {
         if (finds.isEmpty()) item { Text(if (online) "Nothing yet." else "Nothing yet: lookups are off.", color = Dim, fontSize = 14.sp) }
         items(finds, key = { "find:" + it.kind + it.subject }) { f -> FindRow(f) { scope.launch(Dispatchers.IO) { Finds.reject(f.kind, f.subject); Hunter.kick(ctx) } } }
         item { Spacer(Modifier.height(24.dp)) }
+    }
+}
+
+/** The level meter: shown where there's room for it, or hidden for good. Its button on the deck only puts it out. */
+@Composable
+private fun MeterCard() {
+    val ctx = LocalContext.current
+    remember { MeterPrefs.load(ctx) }
+    val screen = remember { MeterPrefs.fits(ctx) }
+    Card {
+        Text("Two rows of green, amber and red lamps for left and right, on screens with plain deck to spare. They follow " +
+            "music played by Cassette Mate itself, not other apps. The button under them switches them off and on; " +
+            "Hidden takes them off the deck altogether.", color = Dim, fontSize = 14.sp)
+        if (screen) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            for ((show, name) in listOf(true to "Shown", false to "Hidden")) {
+                TabButton(if (MeterPrefs.shown == show) "$name ✓" else name, MeterPrefs.shown == show) { MeterPrefs.setShown(ctx, show) }
+            }
+        } else Text("This screen has no room for it, so it stays away.", color = Ink, fontSize = 14.sp)
     }
 }
 

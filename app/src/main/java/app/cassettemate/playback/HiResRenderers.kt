@@ -30,7 +30,7 @@ class HiResRenderers(ctx: Context) : DefaultRenderersFactory(ctx) {
         context: Context, extensionRendererMode: Int, mediaCodecSelector: MediaCodecSelector, enableDecoderFallback: Boolean,
         audioSink: AudioSink, eventHandler: Handler, eventListener: AudioRendererEventListener, out: ArrayList<Renderer>,
     ) {
-        out += object : MediaCodecAudioRenderer(context, codecAdapterFactory, mediaCodecSelector, enableDecoderFallback, eventHandler, eventListener, audioSink) {
+        out += object : MediaCodecAudioRenderer(context, codecAdapterFactory, mediaCodecSelector, enableDecoderFallback, eventHandler, eventListener, LevelSink(audioSink)) {
             override fun getMediaFormat(format: Format, codecMimeType: String, codecMaxInputSize: Int, codecOperatingRate: Float): MediaFormat =
                 super.getMediaFormat(format, codecMimeType, codecMaxInputSize, codecOperatingRate).apply {
                     if (format.sampleMimeType !in LOSSLESS && containsKey(MediaFormat.KEY_PCM_ENCODING)) removeKey(MediaFormat.KEY_PCM_ENCODING)

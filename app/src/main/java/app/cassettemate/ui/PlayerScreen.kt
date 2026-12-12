@@ -86,6 +86,12 @@ import androidx.compose.runtime.withFrameMillis
 import app.cassettemate.cassette.CassetteLook
 import app.cassettemate.cassette.CassetteRenderer
 import app.cassettemate.cassette.DeckRenderer
+import app.cassettemate.cassette.Ballistics
+import app.cassettemate.cassette.LevelMeter
+import app.cassettemate.playback.Levels
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.ui.platform.LocalLayoutDirection
 import app.cassettemate.cassette.LabelLayout
 import app.cassettemate.cassette.LabelText
 import app.cassettemate.cassette.LidKind
@@ -309,6 +315,23 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
         val pressLid = remember { Animatable(0f) }
         val u = Design.flow(wPx, hPx)   // the mock-up's pixels on this screen
 
+        // The level meter, where the screen has plain metal to spare for it. It reads the app's own player only, so
+        // it's away while another app is being followed. A camera cutout at one end sends it to the other; the
+        // cutout is read with the screen on its side, and kept while the library is out over an upright one.
+        remember { MeterPrefs.load(ctx) }
+        val cutout = WindowInsets.displayCutout
+        val cutNow = cutout.getLeft(density, LocalLayoutDirection.current) to cutout.getRight(density, LocalLayoutDirection.current)
+        val cuts = remember { arrayOf(0 to 0) }
+        if (!upright) cuts[0] = cutNow
+        val spot = LevelMeter.spot(fw / s, fh / s, s / density.density, cuts[0].first / s, cuts[0].second / s)
+        val meter = remember(spot, s) { spot?.let { LevelMeter(it, s) } }
+        DisposableEffect(meter) { onDispose { meter?.release() } }
+        val metered = meter != null && MeterPrefs.shown && info?.own == true
+        val levels = remember { FloatArray(2) }
+        val bars = remember { arrayOf(Ballistics(), Ballistics()) }
+        val barsAt = remember { longArrayOf(0L) }
+        val pressMeter = remember { Animatable(0f) }
+
         // winding (FF/REW held) and the STOP rewind show their own tape position until the player catches up
         var windDir by remember { mutableIntStateOf(0) }
         var shownPos by remember { mutableFloatStateOf(-1f) }
@@ -329,7 +352,9 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
         }
 
         var frame by remember { mutableLongStateOf(0L) }
-        val animate = (playing || renderer.marquees.isNotEmpty()) && !viewing && !covered   // nothing to draw under the viewer or the library
+        var falling by remember { mutableStateOf(false) }
+        LaunchedEffect(playing) { if (!playing) { falling = true; delay(1200); falling = false } }
+        val animate = (playing || falling && metered || renderer.marquees.isNotEmpty()) && !viewing && !covered   // nothing to draw under the viewer or the library
         val frameView = androidx.compose.ui.platform.LocalView.current
         LaunchedEffect(animate) {
             // each frame's gap is counted too, to weigh the cassette finishes against each other (Diagnostics)
@@ -505,13 +530,17 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
         var lastTap by remember { mutableLongStateOf(0L) }
         var tapJob by remember { mutableStateOf<Job?>(null) }
 
-        /** 1 if a touch at [o] lands on the eject guide, 2 on the lid guide, else 0: the guides click under a finger. */
+        /** Whether a touch (mm) is on the meter's button. Like eject: a shut lid covers it, all but the clear one. */
+        fun onMeterButton(p: Offset) = metered && (!lidShut() || lidShown == LidKind.CLEAR) && meter!!.onButton(p.x, p.y)
+
+        /** 1 if a touch at [o] lands on the eject guide, 2 on the lid guide, 3 on the meter's button, else 0: they click under a finger. */
         fun guideAt(o: Offset): Int {
             if (incoming != null || ejectJob?.isActive == true || keysOpen || lidMenu) return 0
             val p = toTape(o)
             return when {
                 (!lidShut() || lidShown == LidKind.CLEAR) && deck.onEject(p.x, p.y) -> 1
                 deck.onLid(p.x, p.y) -> 2
+                onMeterButton(p) -> 3
                 else -> 0
             }
         }
@@ -556,6 +585,12 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
             if (deck.onLid(p.x, p.y)) {
                 tapJob?.cancel(); lastTap = 0
                 lidMenu = true
+                return
+            }
+            if (onMeterButton(p)) {
+                tapJob?.cancel(); lastTap = 0
+                MeterPrefs.setOn(ctx, !MeterPrefs.on)
+                say(if (MeterPrefs.on) "Level meter on" else "Level meter off")
                 return
             }
             if (!onTape(p) || live() == null) return
@@ -640,7 +675,7 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
                     var ended = false
                     // the eject and lid guides are keys: they click in under a finger, and click back out
                     val guide = guideNow(d.position)
-                    val guideDown = if (guide == 1) pressEject else pressLid
+                    val guideDown = if (guide == 1) pressEject else if (guide == 2) pressLid else pressMeter
                     if (guide != 0) {
                         view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
                         scope.launch { guideDown.animateTo(1f, tween(45)) }
@@ -703,6 +738,16 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
                     flight.draw(n, renderer, gone, pos, dur, now)
                     n.restore()
                 }
+                if (metered) {
+                    // asked only while it's on and playing, so nothing is measured otherwise
+                    val reading = MeterPrefs.on && playing && !hideTape && gone == 0f
+                    if (reading) Levels.read(levels) else { levels[0] = 0f; levels[1] = 0f }
+                    val at = System.nanoTime()
+                    val dt = (at - barsAt[0]) / 1e9f
+                    barsAt[0] = at
+                    bars[0].step(levels[0], dt); bars[1].step(levels[1], dt)
+                    meter!!.draw(n, MeterPrefs.on, bars[0].level, bars[1].level, bars[0].peak, bars[1].peak, pressMeter.value)
+                }
                 val lr = lidR
                 if (lr != null) {
                     if (!lidAway()) lr.draw(n, LID_OPEN_DEG * lidA.value, 2600f * u / s)
@@ -735,6 +780,7 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
                 parts.renderer.draw(this, p0, info?.durationMs ?: 0L, at, withBack = false)
                 val (l, r) = Tape.reelAngles(p0, info?.durationMs ?: 0L)
                 deck.drawOver(this, 1f, l, r)
+                if (metered) meter!!.draw(this, MeterPrefs.on, 0f, 0f, 0f, 0f, 0f)
             }
             val made = mutableListOf<Bitmap?>(backdrop)   // no lid: the deck itself
             lidThumbs = made.toList()
