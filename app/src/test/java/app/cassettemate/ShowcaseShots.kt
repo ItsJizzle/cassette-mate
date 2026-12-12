@@ -38,6 +38,7 @@ import app.cassettemate.cassette.DeckRenderer
 import app.cassettemate.cassette.EjectFlight
 import app.cassettemate.cassette.Fonts
 import app.cassettemate.cassette.GenreFonts
+import app.cassettemate.cassette.Hsl
 import app.cassettemate.cassette.InsertLayout
 import app.cassettemate.cassette.InsertMaker
 import app.cassettemate.cassette.LabelLayout
@@ -46,6 +47,7 @@ import app.cassettemate.cassette.Lettering
 import app.cassettemate.cassette.LidKind
 import app.cassettemate.cassette.LidRenderer
 import app.cassettemate.cassette.Pose
+import app.cassettemate.cassette.ShellPick
 import app.cassettemate.cassette.Tape
 import app.cassettemate.hunt.Finds
 import app.cassettemate.library.Album
@@ -119,7 +121,7 @@ class ShowcaseShots {
         Made("The Rewind Kids", "Pencil & Spool", 1981, "punk", 6, inks(0xF2D43D, 0x141414, 0xE63946, 0x141414)),
         Made("Harbour Lights Revival", "Coastal AM", 1979, "classic rock", 4, inks(0x0F4C5C, 0xF1E6CF, 0x9AD1D4, 0xE5702A)),
         Made("The Rewind Kids", "Side Two", 1982, "punk", 2, inks(0x101010, 0xE63946, 0xF1FAEE, 0xE63946)),
-    )
+    ) + WallArt.all.map { Made(it.artist, it.title, it.year, it.genre, it.kind, it.inks) }
 
     private val songs = listOf(
         "Test Pattern", "Leader Tape", "Amber Lamps", "Last Bus Home", "Twin Reels", "Static on the Line", "Half Speed",
@@ -208,7 +210,7 @@ class ShowcaseShots {
         var id = 0L
         val albums = made.map { m ->
             val folder = File(root, "${m.artist}/${m.title}").apply { mkdirs() }
-            val art = cover(m.art, m.inks)
+            val art = if (m.art >= 7) WallArt.cover(m.art, m.inks) else cover(m.art, m.inks)
             covers[m.title] = art
             File(folder, "cover.jpg").outputStream().use { art.compress(Bitmap.CompressFormat.JPEG, 92, it) }
             val n = 8 + m.title.length % 4
@@ -536,26 +538,28 @@ class ShowcaseShots {
         assumeTrue(out != null)
         out!!.mkdirs()
         build()
-        val night = album("Night Frequencies")
-        val dial = album("Long Way Down the Dial")
+        // the loudest of the made-up albums lead the page: a pink confetti tape, a blue starburst and a skyline case
+        val night = album("Call Me Tomorrow")
+        val dial = album("Voltage")
+        val skyline = album("Blue Monday Morning")
 
         save("01-hero", hero(playing(night, 0, .3f)))
         save("02-deck", anatomy(playing(dial, 1, .55f)))
         save("03-eject", ejectPanel(listOf(playing(night, 2, .3f), ejecting(night, .36f), ejecting(night, .61f), ejecting(night, 1f))))
-        val screens = racks(dial)
+        val screens = racks(skyline)
         save("04-rack", rackPanel(screens))
 
-        val open = case(dial) { g, cr ->
+        val open = case(skyline) { g, cr ->
             val hold = Pose(tx = g.ox + g.dw / 2 - g.cx, ty = g.oy + g.dh * .76f - g.cy, rx = 28f, rz = 90f, scale = .7f)
             CaseState(hold, -112f, cr.ts * .55f)
         }
-        val front = album("Porch Light")
+        val front = album("Party Line")
         val art = covers.getValue(front.title)
         val band = InsertMaker.Band(front.artist, front.title, front.year, null, Lettering.load(front.artist)?.typeface)
         val pal = look(front, 0).pal
         save("05-case", casePanel(screens.case, open, InsertLayout.entries.map { it to InsertMaker.make(art, band, pal, it) }))
 
-        val lidAlbum = album("Slow Motion Summer")
+        val lidAlbum = album("Voltage")
         val lids = LidKind.entries.map { it.title to playing(lidAlbum, 3, .4f, it) } +
             ("Swinging open" to playing(lidAlbum, 3, .4f, LidKind.SPLASH, -48f))
         save("06-lids", lidPanel(lids))
@@ -563,68 +567,6 @@ class ShowcaseShots {
 
 
     // ------------------------------------------------------------------------------------------------ design review
-
-    /**
-     * How tapes look now beside two ideas for less alike ones (see [LookOptions]), on the made-up albums:
-     * `looks/A-shells.jpg` (era shells) and `looks/B-labels.jpg` (label grounds).
-     */
-    @Test fun lookOptions() {
-        assumeTrue(out != null)
-        val dir = File(out, "looks").apply { mkdirs() }
-        build()
-        val titles = listOf(
-            "Long Way Down the Dial", "Night Frequencies", "Iron Oxide", "Porch Light",
-            "Slow Motion Summer", "High Bias", "Four Point Seven Six", "Pencil & Spool",
-        )
-        val k = 4.2f
-        val tw = (Tape.W * k).toInt(); val th = (Tape.H * k).toInt()
-        fun tape(c: Canvas, look: CassetteLook, x: Float, y: Float) {
-            val r = CassetteRenderer(look, k)
-            c.save(); c.translate(x, y); c.scale(k, k)
-            r.draw(c, 70_000L, 200_000L, 0L)
-            c.restore(); r.release()
-        }
-        fun base(a: Album, layout: LabelLayout) = CassetteLook.from(covers.getValue(a.title), ownLabelText(a, 0).lettered(Lettering.load(a.artist)), layout)
-
-        fun sheet(name: String, heads: List<String>, layouts: List<LabelLayout>, cell: (Album, LabelLayout, Int) -> Pair<CassetteLook, String>) {
-            val colW = tw + 30; val rowH = th + 70; val left = 60f; val top = 130f
-            val w = (left + colW * heads.size + 30).toInt(); val h = (top + rowH * titles.size + 30).toInt()
-            val b = panel(w, h) { c ->
-                heads.forEachIndexed { i, t -> c.drawText(t, left + i * colW, 90f, type(headFace, 22f, if (i % 2 == 0) muted else amber, .04f)) }
-                titles.forEachIndexed { row, title ->
-                    val a = album(title)
-                    layouts.forEachIndexed { i, layout ->
-                        val (look, note) = cell(a, layout, i)
-                        val x = left + i * colW; val y = top + row * rowH
-                        tape(c, look, x, y)
-                        c.drawText(note, x + 4, y + th + 34f, type(Fonts.cond(600), 26f, muted, .03f))
-                    }
-                }
-            }
-            File(dir, "$name.jpg").outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 88, it) }
-        }
-
-        // A: the shell's colour. Two layouts, each as now and with era shells
-        val aLayouts = listOf(LabelLayout.ART_SMART, LabelLayout.ART_SMART, LabelLayout.CLASSIC, LabelLayout.CLASSIC)
-        sheet("A-shells", listOf("NOW · FULL ART", "ERA SHELLS · FULL ART", "NOW · CLASSIC", "ERA SHELLS · CLASSIC"), aLayouts) { a, layout, i ->
-            val now = base(a, layout)
-            if (i % 2 == 0) now to "${a.year} · ${now.shell.style.name.lowercase()}"
-            else {
-                val (shell, name) = LookOptions.era(now.shell, a.year ?: 0, a.key)
-                LookOptions.withShell(now, shell) to "${a.year} · $name"
-            }
-        }
-        // B: the label's ground. Two layouts that have one, each as now and with varied grounds
-        val bLayouts = listOf(LabelLayout.RELEASE, LabelLayout.RELEASE, LabelLayout.ALBUM, LabelLayout.ALBUM)
-        sheet("B-labels", listOf("NOW · RELEASE", "VARIED GROUNDS · RELEASE", "NOW · ALBUM", "VARIED GROUNDS · ALBUM"), bLayouts) { a, layout, i ->
-            val now = base(a, layout)
-            if (i % 2 == 0) now to "${a.year} · ink"
-            else {
-                val (pal, g) = LookOptions.grounds(now.pal, a.key, now.shell.shell)
-                LookOptions.withPal(now, pal) to "${a.year} · ${g.title}"
-            }
-        }
-    }
 
     // ------------------------------------------------------------------------------------------------ other screens
 

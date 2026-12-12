@@ -14,6 +14,10 @@ No ads, no analytics, no accounts. The code is public so the APK can be download
 
 ## Showcase
 
+> **About the pictures:** the albums, bands and covers in these pictures are made-up replacement media for the page. They
+> stand in for your own album artwork, which the app takes from the music that's playing or from your library, so your
+> tapes are made from your music. The page's albums have a wide run of covers so the tapes show the range of colours the app picks from art.
+
 ![The deck: the green screw opens the library, the red one the track list, the amber button ejects. Tap to play or pause, double-tap for the next label style, swipe to skip, swipe in from the right for the keys](docs/showcase/02-deck.jpg)
 
 ![Eject and load: the tape's top edge tilts up and it slides away, showing the deck underneath](docs/showcase/03-eject.jpg)
