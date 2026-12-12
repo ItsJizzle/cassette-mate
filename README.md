@@ -33,8 +33,7 @@ No ads, no analytics, no accounts. The code is public so the APK can be download
 
 ![The level meter at the end of a long phone screen, switched off and on by its button](docs/showcase/meter.gif)
 
-**Level meter.** Left and right lamps on screens with room to spare, for music the app plays itself. *Coming in the next
-release.*
+**Level meter.** Left and right lamps on screens with room to spare, for music the app plays itself.
 
 ![The deck: the green screw opens the library, the red one the track list, the black guide on the left ejects and the one on the right opens the lids menu. Tap to play or pause, double-tap for the next label style, swipe to skip, swipe in from the right for the keys](docs/showcase/02-deck.jpg)
 
@@ -74,7 +73,7 @@ under [Troubleshooting](#troubleshooting).
 
 ## Status
 
-The current release is **0.8.0** (see [Releases](https://github.com/ItsJizzle/cassette-mate/releases)).
+The current release is **0.9.0** (see [Releases](https://github.com/ItsJizzle/cassette-mate/releases)).
 
 | Phase | What | State |
 | --- | --- | --- |
@@ -87,6 +86,9 @@ The current release is **0.8.0** (see [Releases](https://github.com/ItsJizzle/ca
 | 6 | Made-up cassette fronts for albums with no scan | done (0.6.0) |
 
 **0.6.1 to 0.6.5** added media keys on the deck, a library button, smoother case and tape loading, a more real-looking cassette (paper labels, wound tape, moulded plastic), and a new app icon you can pick from 21 in Settings.
+
+**0.9.0** adds a left and right level meter on screens with room to spare: tall phones, 4:3 tablets and foldables'
+inner screens. See `release-notes/v0.9.0.md`.
 
 **0.8.0** makes the deck's two black guides the eject and lid buttons, with a menu to choose a lid by sight, and
 makes the app suit any Android device: the case fits squarer screens, the picture lids keep their
@@ -107,7 +109,7 @@ photo-real player lids (Sport ’89 and Metal ’02 made way for them). See `rel
 - **Eject:** tap the black guide on the deck's left (the eject sign is pressed into it, and it clicks like a key; or EJECT in the keys tray). The tape's top edge tilts up,
   it slides out, and the library comes out. Close it without picking and the tape goes back in.
 - **Tapes and mixtapes:** tap one and it slides down into the deck, its top edge presses home, and it plays.
-- **Keys tray:** swipe in from the right side of the deck. Its `⋯` button opens the menu (Viewer, Artwork,
+- **Keys tray:** swipe in from the right side of the deck. Its `⋯` button opens the menu (Viewer, Settings,
   Diagnostics).
 - **Player lids:** tap the black guide on the deck's right (it has a little lid sign pressed into it) and the lids come up
   as a grid, each drawn over your own deck and tape, with the one on marked. Tap one to fit it; it drops in and swings
@@ -115,6 +117,9 @@ photo-real player lids (Sport ’89 and Metal ’02 made way for them). See `rel
   **CLOSE LID** at the bottom to shut it again. The keys tray's **LID** button still steps through them one at a time.
 - **Following another player:** when Namida, HiByMusic or another app starts playing, the cassette shows its track
   and the keys control it. Whatever you play in Cassette Mate itself stays on the deck, paused or not.
+- **Level meter:** on a screen with plain deck to spare (19.5:9 or longer, or 4:3 and squarer), left and right lamps
+  follow music Cassette Mate plays itself. The power button on the meter switches it off and on; the Settings tab can
+  hide it altogether.
 - **Turned end for end:** the deck turns to match.
 - **Held upright:** the deck stays sideways, and a home bar appears on the player's real bottom edge. The volume
   buttons show an upright volume bar there too (drag along it, or keep pressing).
