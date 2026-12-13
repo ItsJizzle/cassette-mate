@@ -73,7 +73,7 @@ under [Troubleshooting](#troubleshooting).
 
 ## Status
 
-The current release is **0.9.0** (see [Releases](https://github.com/ItsJizzle/cassette-mate/releases)).
+The current release is **0.10.0** (see [Releases](https://github.com/ItsJizzle/cassette-mate/releases)).
 
 | Phase | What | State |
 | --- | --- | --- |
@@ -86,6 +86,9 @@ The current release is **0.9.0** (see [Releases](https://github.com/ItsJizzle/ca
 | 6 | Made-up cassette fronts for albums with no scan | done (0.6.0) |
 
 **0.6.1 to 0.6.5** added media keys on the deck, a library button, smoother case and tape loading, a more real-looking cassette (paper labels, wound tape, moulded plastic), and a new app icon you can pick from 21 in Settings.
+
+**0.10.0** adds audiobooks and podcasts, with a **Books** button and a place kept for each, and turns the screen with a
+phone held upright so Android's swipes work again. See `release-notes/v0.10.0.md`.
 
 **0.9.0** adds a left and right level meter on screens with room to spare: tall phones, 4:3 tablets and foldables'
 inner screens. See `release-notes/v0.9.0.md`.
@@ -109,7 +112,7 @@ photo-real player lids (Sport ’89 and Metal ’02 made way for them). See `rel
 - **Eject:** tap the black guide on the deck's left (the eject sign is pressed into it, and it clicks like a key; or EJECT in the keys tray). The tape's top edge tilts up,
   it slides out, and the library comes out. Close it without picking and the tape goes back in.
 - **Tapes and mixtapes:** tap one and it slides down into the deck, its top edge presses home, and it plays.
-- **Audiobooks and podcasts** *(coming in the next release)*: they sit in the rack with your albums, and a **Books**
+- **Audiobooks and podcasts**: they sit in the rack with your albums, and a **Books**
   button along the bottom shows just them. Each one stays where you put it down, whatever you play in between. In a
   book, REW and FF (or a swipe, or headphone buttons) move 30 seconds instead of changing track, and STOP keeps the
   place. They're recognised by Android's own mark, `.m4b` files, the genre tag, or an **Audiobooks** or **Podcasts**
@@ -127,7 +130,7 @@ photo-real player lids (Sport ’89 and Metal ’02 made way for them). See `rel
   hide it altogether.
 - **Turned end for end:** the deck turns to match.
 - **Held upright:** the deck stays sideways while the screen turns with you, so Android's own swipes (home, open
-  apps, screenshot) stay along the bottom. *(The screen turning with you is coming in the next release.)*
+  apps, screenshot) stay along the bottom.
 - **Library pictures:** the app keeps small copies of spines, wall tapes and artist pictures in its own storage
   (about 70 KB an album), made in the background when new music turns up, so the rack fills at once. Change a
   cover and its copy is made again.
