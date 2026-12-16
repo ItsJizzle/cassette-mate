@@ -1,5 +1,6 @@
 package app.cassettemate.ui
 
+import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -90,6 +91,8 @@ internal fun SettingsScreen(library: Library) {
     }
     var openArtist by remember { mutableStateOf<String?>(null) }
     var half by remember { mutableStateOf(DeckMotion.half) }
+    val ui = remember { ctx.getSharedPreferences("ui", Context.MODE_PRIVATE) }
+    var windSound by remember { mutableStateOf(ui.getBoolean("windSound", true)) }
 
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { Heading("Tape motion") }
@@ -100,6 +103,19 @@ internal fun SettingsScreen(library: Library) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     for ((on, name) in listOf(true to "30 a second", false to "60 a second")) {
                         TabButton(if (half == on) "$name ✓" else name, half == on) { DeckMotion.set(ctx, on); half = on }
+                    }
+                }
+            }
+        }
+        item { Heading("Winding sound") }
+        item {
+            Card {
+                Text("Holding REW or FF plays the sped-up chatter of a tape wound past the head. Music played by Cassette Mate " +
+                    "is heard itself, backwards when rewinding; another app's is paused while you hold, with a stand-in chatter.",
+                    color = Dim, fontSize = 14.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    for ((on, name) in listOf(true to "On", false to "Off")) {
+                        TabButton(if (windSound == on) "$name ✓" else name, windSound == on) { ui.edit().putBoolean("windSound", on).apply(); windSound = on }
                     }
                 }
             }

@@ -14,9 +14,14 @@ import app.cassettemate.cassette.Tape.HUB_Y
 import app.cassettemate.cassette.Tape.W
 import kotlin.math.ceil
 
+/** How the deck's two top buttons look: how far each is pushed in, and what's left on the sleep timer (null: none). */
+data class TopButtons(val sleepDown: Float = 0f, val settingsDown: Float = 0f, val sleepLeft: String? = null) {
+    companion object { val IDLE = TopButtons() }
+}
+
 /**
  * The inside of the player, behind the cassette, lit from the top left: a titanium-coloured mechanical deck. A light
- * brushed plate with black cassette guides, a screw and engraved lettering down each side; in the pocket the cassette
+ * brushed plate with black blocks and engraved lettering down each side; in the pocket the cassette
  * sits in, a darker dimpled plate with black spindle wells, a lamp behind the tape window, and the cavity along the
  * bottom with the head, guides and pinch rollers.
  *
@@ -37,6 +42,18 @@ class DeckRenderer(private val vw: Float, private val vh: Float, private val pxP
 
     /** Where the lid sign is, on the guide right of the cassette: the two guides are the deck's eject and lid buttons. */
     val lidAt: Pair<Float, Float>? get() = if (side > 4.5f) (W + 1.8f + side * FURNITURE_IN) to GUIDE_MID else null
+
+    /** Where the sleep timer's moon is, on the block at the top of the left plate. */
+    val sleepAt: Pair<Float, Float>? get() = if (side > 4.5f) (-1.8f - side * FURNITURE_IN) to TOP_MID else null
+
+    /** Where the settings cog is, on the block at the top of the right plate. */
+    val settingsAt: Pair<Float, Float>? get() = if (side > 4.5f) (W + 1.8f + side * FURNITURE_IN) to TOP_MID else null
+
+    /** Whether a touch (mm) is on the top left block, the sleep timer button. */
+    fun onSleep(x: Float, y: Float) = side > 4.5f && y in TOP_TOP - 3f..TOP_BOT + 2f && x < 0f && x > -1.8f - side * .62f - 2f
+
+    /** Whether a touch (mm) is on the top right block, the settings button. */
+    fun onSettings(x: Float, y: Float) = side > 4.5f && y in TOP_TOP - 3f..TOP_BOT + 2f && x > W && x < W + 1.8f + side * .62f + 2f
 
     /** Whether a touch (mm) is on the left guide, the eject button: the guide itself, and a little round it. */
     fun onEject(x: Float, y: Float) = side > 4.5f && y in GUIDE_TOP - 2f..GUIDE_BOT + 2f && x < 0f && x > -1.8f - side * .62f - 2f
@@ -169,20 +186,28 @@ class DeckRenderer(private val vw: Float, private val vh: Float, private val pxP
         }
     }
 
-    /** What stands either side of the cassette: a black moulded guide low down (the eject button on the left, the lid button on the right), a screw and a little engraving. */
+    /** What stands either side of the cassette: black moulded blocks top and bottom (all four are buttons) and a little engraving. */
     private fun Canvas.sides() {
         val w = side * .62f
         for (dir in listOf(1f, -1f)) {
             // over the guide, not midway across the plate: the screen's edges (and the R4's bezel) crowd anything further out
             val cx = if (dir > 0) -1.8f - side * FURNITURE_IN else W + 1.8f + side * FURNITURE_IN
             val inner = if (dir > 0) -1.8f else W + 1.8f
-            val block = guidePath(dir)
-            at(.6f, .9f) { drawPath(block, fill(black(.5f)).blur(.8f)) }
-            drawPath(block, fill(linBox(inner - w, 34f, w * 2, 26f, 0f, 0f, 1f, 1f, 0f to hex("#4a4845"), .5f to hex("#1f1e1c"), 1f to hex("#0f0f0e"))))
-            drawPath(block, stroke(white(.18f), .18f))
-            screw(cx, 8f, 1.25f, if (dir > 0) 15f else 58f)
-            engrave(if (dir > 0) "AUTO REVERSE" else "STEREO CASSETTE DECK", cx, 21f, 1.55f)
+            for ((block, top) in listOf(topPath(dir) to TOP_TOP, guidePath(dir) to GUIDE_TOP)) {
+                at(.6f, .9f) { drawPath(block, fill(black(.5f)).blur(.8f)) }
+                drawPath(block, fill(linBox(inner - w, top, w * 2, 26f, 0f, 0f, 1f, 1f, 0f to hex("#4a4845"), .5f to hex("#1f1e1c"), 1f to hex("#0f0f0e"))))
+                drawPath(block, stroke(white(.18f), .18f))
+            }
+            engrave(if (dir > 0) "AUTO REVERSE" else "STEREO CASSETTE DECK", cx, LETTERING_Y, 1.55f)
         }
+    }
+
+    /** The block at the top of a plate, [dir] as [guidePath]: its mirror image, shorter. */
+    private fun topPath(dir: Float) = Path().apply {
+        val w = side * .62f
+        val inner = if (dir > 0) -1.8f else W + 1.8f
+        moveTo(inner, TOP_BOT); lineTo(inner - dir * w * .55f, TOP_BOT); lineTo(inner - dir * w, TOP_BOT - 3.4f); lineTo(inner - dir * w, TOP_TOP + 1.6f)
+        quadTo(inner - dir * w, TOP_TOP, inner - dir * (w - 1.6f), TOP_TOP); lineTo(inner, TOP_TOP); close()
     }
 
     /** The black moulded guide beside the cassette, [dir] 1 on the left and -1 on the right: also the button. */
@@ -194,6 +219,15 @@ class DeckRenderer(private val vw: Float, private val vh: Float, private val pxP
     }
     private val guideLeft by lazy { guidePath(1f) }
     private val guideRight by lazy { guidePath(-1f) }
+    private val topLeft by lazy { topPath(1f) }
+    private val topRight by lazy { topPath(-1f) }
+    private val cog by lazy { cogSign() }
+    private val moon by lazy { moonSign() }
+    // the top buttons' signs are filled with paint, so they're found at a glance; the moon lights amber while a timer runs
+    private val signPaint = fill(rgba(226, 219, 202, .88f))
+    private val signLit = fill(hex("#ffb52e"))
+    private val signShade = fill(black(.7f))
+    private val leftText = Paint(TEXT_FLAGS).apply { typeface = Fonts.cond(700); textAlign = Paint.Align.CENTER; color = hex("#ffb52e") }
     private val ejectGlyph by lazy { ejectSign() }
     private val lidGlyph by lazy { lidSign() }
     private val pressShade = fill(black(1f))
@@ -206,19 +240,66 @@ class DeckRenderer(private val vw: Float, private val vh: Float, private val pxP
      * The signs on the two guides (eject on the left, lids on the right), pressed into them, and the guides' feel under
      * a finger: [ejectDown] and [lidDown] are how far each is pushed in, 0 to 1. Drawn over the deck each frame.
      */
-    fun drawGuides(c: Canvas, ejectDown: Float, lidDown: Float) {
+    fun drawGuides(c: Canvas, ejectDown: Float, lidDown: Float, top: TopButtons = TopButtons.IDLE) {
+        sleepAt?.let { (x, y) -> sleepSign(c, x, y, top) }
+        settingsAt?.let { (x, y) ->
+            pushIn(c, topRight, top.settingsDown)
+            paintSign(c, cog, x, y, top.settingsDown, signPaint, 2.1f)
+        }
         val k = (side * FURNITURE_IN).coerceAtMost(2.3f) / 2.3f
         ejectAt?.let { (x, y) -> guideSign(c, guideLeft, x, y, k, ejectGlyph, ejectDown) }
         lidAt?.let { (x, y) -> guideSign(c, guideRight, x, y, k, lidGlyph, lidDown) }
     }
 
+    /** The moon, and under it what's left while a timer's running. */
+    private fun sleepSign(c: Canvas, x: Float, y: Float, top: TopButtons) {
+        pushIn(c, topLeft, top.sleepDown)
+        val left = top.sleepLeft
+        if (left == null) return paintSign(c, moon, x, y, top.sleepDown, signPaint, 2.1f)
+        paintSign(c, moon, x, y - 1.7f, top.sleepDown, signLit, 1.7f)
+        leftText.textSize = 2.7f
+        c.drawText(left, x, y + 3.4f, leftText)
+    }
+
+    private fun paintSign(c: Canvas, sign: Path, x: Float, y: Float, down: Float, paint: Paint, size: Float) {
+        val d = down.coerceIn(0f, 1f)
+        c.at(x + .1f * d, y + .14f * d) {
+            val k = size * (side * FURNITURE_IN / 2.4f).coerceAtMost(1f)
+            scale(k, k)
+            at(.08f, .1f) { drawPath(sign, signShade) }
+            drawPath(sign, paint)
+        }
+    }
+
+    /** Pushed in: darker, and the lit lip on its edge gone. */
+    private fun pushIn(c: Canvas, block: Path, down: Float) {
+        val d = down.coerceIn(0f, 1f)
+        if (d <= 0f) return
+        pressShade.alpha = (d * 90).toInt(); c.drawPath(block, pressShade)
+        pressEdge.alpha = (d * 190).toInt(); c.drawPath(block, pressEdge)
+    }
+
+    private fun cogSign() = Path().apply {
+        val teeth = 8
+        for (i in 0 until teeth * 4) {
+            // a tooth is two points out and two in
+            val r = if (i % 4 < 2) 1f else .74f
+            val a = (i - .5f) / (teeth * 4) * 2 * Math.PI.toFloat()
+            val px = r * kotlin.math.cos(a); val py = r * kotlin.math.sin(a)
+            if (i == 0) moveTo(px, py) else lineTo(px, py)
+        }
+        close()
+        addCircle(0f, 0f, .34f, Path.Direction.CCW)
+        fillType = Path.FillType.EVEN_ODD
+    }
+
+    private fun moonSign() = Path().apply { addCircle(0f, 0f, .95f, Path.Direction.CW) }.apply {
+        op(Path().apply { addCircle(.48f, -.34f, .8f, Path.Direction.CW) }, Path.Op.DIFFERENCE)
+    }
+
     private fun guideSign(c: Canvas, block: Path, x: Float, y: Float, k: Float, sign: Path, down: Float) {
         val d = down.coerceIn(0f, 1f)
-        if (d > 0f) {
-            // pushed in: darker, and the lit lip on its edge gone
-            pressShade.alpha = (d * 90).toInt(); c.drawPath(block, pressShade)
-            pressEdge.alpha = (d * 190).toInt(); c.drawPath(block, pressEdge)
-        }
+        pushIn(c, block, d)
         c.at(x + .1f * d, y + .14f * d) {
             scale(k * 1.7f, k * 1.7f)
             at(.06f, .08f) { drawPath(sign, glyphLip) }
@@ -344,9 +425,9 @@ class DeckRenderer(private val vw: Float, private val vh: Float, private val pxP
 
     // ---------------------------------------------------------------- what a frame draws. Canvas in millimetres, cassette at 0,0.
     /** The deck with no tape in it; [lamp] is how lit it is, 0 to 1. */
-    fun drawEmpty(c: Canvas, lamp: Float, headDrop: Float, ejectDown: Float = 0f, lidDown: Float = 0f) {
+    fun drawEmpty(c: Canvas, lamp: Float, headDrop: Float, ejectDown: Float = 0f, lidDown: Float = 0f, top: TopButtons = TopButtons.IDLE) {
         drawBody(c)
-        drawGuides(c, ejectDown, lidDown)
+        drawGuides(c, ejectDown, lidDown, top)
         if (lamp > 0f) { lampPaint.alpha = level(lamp); lampLit.on(c, lampPaint) }
         for (x in listOf(HUB_L, HUB_R)) c.at(x, HUB_Y) { spindle.on(this) }
         drawHead(c, headDrop, overCassette = false)
@@ -370,8 +451,8 @@ class DeckRenderer(private val vw: Float, private val vh: Float, private val pxP
     }
 
     /** Over the cassette: the spindle tips turning in its hubs (angles as [Tape.reelAngles]), and the lamp's bloom. */
-    fun drawOver(c: Canvas, lamp: Float, angleL: Float, angleR: Float, ejectDown: Float = 0f, lidDown: Float = 0f) {
-        drawGuides(c, ejectDown, lidDown)
+    fun drawOver(c: Canvas, lamp: Float, angleL: Float, angleR: Float, ejectDown: Float = 0f, lidDown: Float = 0f, top: TopButtons = TopButtons.IDLE) {
+        drawGuides(c, ejectDown, lidDown, top)
         // the cassette is down in the pocket, so the walls the light comes over shade its edges
         c.drawRect(0f, 0f, W, SHADE_TOP, shadeTop)
         c.drawRect(0f, 0f, SHADE_LEFT, H, shadeLeft)
@@ -387,6 +468,11 @@ class DeckRenderer(private val vw: Float, private val vh: Float, private val pxP
 
     private companion object {
         val LAMP_BARS = floatArrayOf(44.4f, 55.2f)
+        const val TOP_TOP = 3.6f
+        const val TOP_BOT = 14.6f
+        const val TOP_MID = (TOP_TOP + TOP_BOT) / 2
+        /** The middle of each plate's engraving, between its two blocks. */
+        const val LETTERING_Y = 24.4f
         const val GUIDE_TOP = 34f
         const val GUIDE_BOT = 59.6f
         const val GUIDE_MID = (GUIDE_TOP + GUIDE_BOT) / 2

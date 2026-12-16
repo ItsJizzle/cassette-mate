@@ -2,6 +2,7 @@ package app.cassettemate.playback
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.os.SystemClock
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -20,6 +21,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.android.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
@@ -74,6 +76,13 @@ class PlaybackService : MediaSessionService() {
         player.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = Resume.save(this@PlaybackService, player)
             override fun onIsPlayingChanged(isPlaying: Boolean) = Resume.save(this@PlaybackService, player)
+            // the sleep timer's "end of track" is done once the player has stopped there (or run out of tracks)
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) SleepTimer.cancel()
+            }
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_ENDED && SleepTimer.state.value == Sleep.TrackEnd) SleepTimer.cancel()
+            }
             // a book's place is also kept as it's left: wound while paused, or its tape swapped for another
             override fun onPositionDiscontinuity(old: Player.PositionInfo, new: Player.PositionInfo, reason: Int) {
                 if (Resume.playlist != null) return
@@ -81,6 +90,19 @@ class PlaybackService : MediaSessionService() {
                 Places.save(this@PlaybackService, new.mediaItem?.mediaId, new.positionMs)
             }
         })
+        // the sleep timer: a fade over its last seconds, or a stop at the end of this track
+        scope.launch {
+            SleepTimer.state.collectLatest { sleep ->
+                player.pauseAtEndOfMediaItems = sleep == Sleep.TrackEnd
+                player.volume = 1f
+                if (sleep !is Sleep.Until) return@collectLatest
+                delay((sleep.endsAt - SystemClock.elapsedRealtime() - SLEEP_FADE_MS).coerceAtLeast(0))
+                while (isActive) {
+                    player.volume = sleepVolume(sleep.endsAt - SystemClock.elapsedRealtime())
+                    delay(200)
+                }
+            }
+        }
         // keep the place every few seconds while playing, so a crash or reboot loses little
         scope.launch { while (isActive) { delay(10_000); if (player.isPlaying) Resume.save(this@PlaybackService, player) } }
     }

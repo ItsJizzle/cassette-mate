@@ -128,7 +128,7 @@ class ShowcaseGifs {
                 Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (caseUp && !landing) 0f else 1f }) {
                     PlayerScreen(
                         state, watcher, music.library, covered = covered, hideTape = landing,
-                        onMenu = {}, onLibrary = {},
+                        onSettings = {}, onLibrary = {},
                     )
                 }
                 if (rackUp && !caseUp) Box(Modifier.fillMaxSize().padding(end = narrow.dp)) {

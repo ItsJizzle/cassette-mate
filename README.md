@@ -117,8 +117,15 @@ photo-real player lids (Sport ’89 and Metal ’02 made way for them). See `rel
   book, REW and FF (or a swipe, or headphone buttons) move 30 seconds instead of changing track, and STOP keeps the
   place. They're recognised by Android's own mark, `.m4b` files, the genre tag, or an **Audiobooks** or **Podcasts**
   folder; press and hold any spine to file it under Books yourself, or take it out.
-- **Keys tray:** swipe in from the right side of the deck (held upright: swipe down from the top). Its `⋯` button opens the menu (Viewer, Settings,
-  Diagnostics).
+- **Settings:** tap the cog at the deck's top right. The Viewer and Diagnostics tabs are beside it, and Back returns
+  to the deck.
+- **Sleep timer:** tap the moon at the deck's top left and pick 15 to 90 minutes, or the end of this track. The moon
+  lights amber with the minutes left, and when they're up whatever's playing is paused (Cassette Mate's own player
+  fades out over the last 15 seconds).
+- **Keys tray:** swipe in from the right side of the deck (held upright: swipe down from the top). Hold REW or FF to
+  wind, with the sped-up chatter of a tape going past the head: your own music when Cassette Mate is playing it
+  (backwards on REW), a stand-in chatter over another app, which is paused while you hold. Settings can switch the
+  sound off. The tray's `⋯` button also opens Settings.
 - **Player lids:** tap the black guide on the deck's right (it has a little lid sign pressed into it) and the lids come up
   as a grid, each drawn over your own deck and tape, with the one on marked. Tap one to fit it; it drops in and swings
   shut. It answers through a shut lid too, and "No lid" takes it off. Tap a shut lid's **OPEN** to swing it away and
@@ -134,7 +141,7 @@ photo-real player lids (Sport ’89 and Metal ’02 made way for them). See `rel
 - **Library pictures:** the app keeps small copies of spines, wall tapes and artist pictures in its own storage
   (about 70 KB an album), made in the background when new music turns up, so the rack fills at once. Change a
   cover and its copy is made again.
-- **Tape motion:** the playing tape is redrawn 30 times a second, to go easy on the battery. The menu's settings
+- **Tape motion:** the playing tape is redrawn 30 times a second, to go easy on the battery. Settings
   can set it to 60 for slightly smoother reels.
 
 ## Download and install
@@ -150,7 +157,7 @@ One APK suits every device. It isn't tied to a make or a screen.
 
 **First start.** The welcome page offers three ways in: show another app's music (notification access), play your own
 music files (music permission), or **Look around first**, which opens the deck with neither. Both can be set up later:
-notification access from the keys tray's `⋯` menu, and music from the library button.
+notification access from the cog → **Viewer**, and music from the library button.
 
 **Android 13 and newer: "restricted settings".** For an app installed from a file, Android keeps the notification
 access switch greyed out until you allow it: open **App info** for Cassette Mate (the welcome page has a button for
@@ -161,7 +168,7 @@ Without notification access the deck can still play your own music files, but it
 
 - **Read music files.** Read only. The app never changes, moves or deletes music or playlists.
 - **Notification access** (to follow other players). Android only lets an app see other players' tracks this way.
-  Cassette Mate never reads or keeps notifications. In the app: keys tray → `⋯` → **Viewer** → **Open notification
+  Cassette Mate never reads or keeps notifications. In the app: the cog → **Viewer** → **Open notification
   access** → switch on Cassette Mate → **Allow** → Back.
 - **Saving art into your music folders** is optional and off until you allow it in the **Settings** tab. It only ever
   *adds* `cassette.jpg`, `cover.jpg` (for albums with no cover at all) and `clearlogo.png`, never replacing anything.

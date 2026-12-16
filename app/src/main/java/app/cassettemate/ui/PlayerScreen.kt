@@ -6,7 +6,13 @@ import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.systemGestureExclusion
+import android.content.ContentUris
 import android.content.Context
+import android.provider.MediaStore
+import app.cassettemate.cassette.TopButtons
+import app.cassettemate.playback.CueSound
+import app.cassettemate.playback.Sleep
+import app.cassettemate.playback.SleepTimer
 import android.media.session.PlaybackState
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
@@ -185,11 +191,11 @@ internal fun ownLabelText(album: Album, index: Int): LabelText {
  * The playing screen: the inside of a personal player with the cassette in it, driven by whatever the
  * other player (Namida etc.) is playing. Tap plays/pauses, double-tap changes the label style,
  * a swipe on the cassette skips tracks (right for the next, left for the one before). The green screw (top left) opens the library, the red one the track list.
- * The amber one on the deck itself ejects.
+ * On the deck itself: the sleep timer and settings at the top of its side plates, eject and the lids at the bottom.
  */
 @Composable
 fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, covered: Boolean = false, hideTape: Boolean = false,
-                 onMenu: () -> Unit, onLibrary: () -> Unit, onCase: (Album) -> Unit = {},
+                 onSettings: () -> Unit, onLibrary: () -> Unit, onCase: (Album) -> Unit = {},
                  incoming: Long? = null, libraryGone: Boolean = true, onLanded: () -> Unit = {}) {
     val ctx = LocalContext.current
     val haptic = LocalHapticFeedback.current
@@ -254,7 +260,9 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
         val flight = remember(fh, s) { EjectFlight(s, fh) }
         DisposableEffect(flight) { onDispose { flight.release() } }
 
-        val playing = info?.isPlaying == true
+        // winding with its sound on pauses the player, which a real deck doesn't show: the keys and lamp stay as playing
+        var windPaused by remember { mutableStateOf<String?>(null) }   // whose player we paused
+        val playing = info?.isPlaying == true || windPaused != null
         // the lamp behind the tape window: warms up as playing starts, dies away a little quicker
         val lamp = remember { Animatable(0f) }
         LaunchedEffect(playing) { lamp.animateTo(if (playing) 1f else 0f, tween(if (playing) 600 else 320)) }
@@ -316,6 +324,12 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
         var lidJob by remember { mutableStateOf<Job?>(null) }
         var keysOpen by remember { mutableStateOf(false) }
         var lidMenu by remember { mutableStateOf(false) }       // the lids to choose from are out
+        var sleepMenu by remember { mutableStateOf(false) }     // the sleep timer's choices are out
+        val sleep by SleepTimer.state.collectAsState()
+        val sleepMins = rememberMinutesLeft(sleep)
+        val sleepLeft = if (sleepMins != null) "${sleepMins}m" else if (sleep == Sleep.TrackEnd) "END" else null
+        val pressSleep = remember { Animatable(0f) }
+        val pressSettings = remember { Animatable(0f) }
         // how far each guide is pushed in under a finger, 0 to 1: the eject guide on the left, the lid guide on the right
         val pressEject = remember { Animatable(0f) }
         val pressLid = remember { Animatable(0f) }
@@ -342,20 +356,39 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
         var windDir by remember { mutableIntStateOf(0) }
         var shownPos by remember { mutableFloatStateOf(-1f) }
         val dur = info?.durationMs ?: 0L
+        val windAt = remember { java.util.concurrent.atomic.AtomicLong() }   // where the tape is, for the sound's thread
         LaunchedEffect(windDir) {
-            if (windDir != 0) {
+            if (windDir != 0 && dur > 0) {   // nothing to wind through without a length
                 if (shownPos < 0) shownPos = (watcher.state.value.active?.positionNow() ?: 0L).toFloat()
+                windAt.set(shownPos.toLong())
+                val now = watcher.state.value.active
+                var cue: CueSound? = null
+                if (now != null && ui.getBoolean("windSound", true)) {
+                    // the player goes quiet while the tape's wound against the head, then carries on from where it got to
+                    if (now.isPlaying || windPaused == now.pkg) { windPaused = now.pkg; watcher.send(now.pkg, Transport.PAUSE) }
+                    val track = if (now.own) now.mediaId?.toLongOrNull() else null
+                    cue = CueSound(ctx, track?.let { ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, it) },
+                        backwards = windDir < 0) { windAt.get() }
+                }
+                try {
                 var last = withFrameMillis { it }
                 while (true) withFrameMillis { t ->
                     shownPos = (shownPos + (t - last) * WIND_X * windDir).coerceIn(0f, dur.toFloat())
+                    windAt.set(shownPos.toLong())
                     last = t
                 }
+                } finally { cue?.stop() }
             } else if (shownPos >= 0) {
-                watcher.state.value.active?.pkg?.let { watcher.seek(it, shownPos.toLong()) }
+                val paused = windPaused
+                (paused ?: watcher.state.value.active?.pkg)?.let { watcher.seek(it, shownPos.toLong()) }
+                paused?.let { watcher.send(it, Transport.PLAY) }
                 delay(700)
+                windPaused = null
                 shownPos = -1f
             }
         }
+        // leaving the deck mid-wind (the key's release never comes): the player isn't left paused
+        DisposableEffect(Unit) { onDispose { windPaused?.let { watcher.send(it, Transport.PLAY) } } }
 
         var frame by remember { mutableLongStateOf(0L) }
         var falling by remember { mutableStateOf(false) }
@@ -542,11 +575,13 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
         /** Whether a touch (mm) is on the meter's button. Like eject: a shut lid covers it, all but the clear one. */
         fun onMeterButton(p: Offset) = metered && (!lidShut() || lidShown == LidKind.CLEAR) && meter!!.onButton(p.x, p.y)
 
-        /** 1 if a touch at [o] lands on the eject guide, 2 on the lid guide, 3 on the meter's button, else 0: they click under a finger. */
+        /** 1 if a touch at [o] lands on the eject guide, 2 on the lid guide, 3 on the meter's button, 4 on the sleep timer, 5 on settings, else 0: they click under a finger. */
         fun guideAt(o: Offset): Int {
-            if (incoming != null || ejectJob?.isActive == true || keysOpen || lidMenu) return 0
+            if (incoming != null || ejectJob?.isActive == true || keysOpen || lidMenu || sleepMenu) return 0
             val p = toTape(o)
             return when {
+                deck.onSleep(p.x, p.y) -> 4
+                deck.onSettings(p.x, p.y) -> 5
                 (!lidShut() || lidShown == LidKind.CLEAR) && deck.onEject(p.x, p.y) -> 1
                 deck.onLid(p.x, p.y) -> 2
                 onMeterButton(p) -> 3
@@ -571,6 +606,18 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
                 tapJob?.cancel(); lastTap = 0
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 setLidOpen(true)
+                return
+            }
+            // the two buttons at the top of the deck's plates: the sleep timer and settings. Like the library screw, they
+            // work through a shut lid (and they're asked first: the screw's touch circle reaches onto the left plate)
+            if (deck.onSleep(p.x, p.y)) {
+                tapJob?.cancel(); lastTap = 0
+                sleepMenu = true
+                return
+            }
+            if (deck.onSettings(p.x, p.y)) {
+                tapJob?.cancel(); lastTap = 0
+                onSettings()
                 return
             }
             // the green library screw, top left: opens the library (works with nothing playing too, and through a shut
@@ -684,7 +731,7 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
                     var ended = false
                     // the eject and lid guides are keys: they click in under a finger, and click back out
                     val guide = guideNow(d.position)
-                    val guideDown = if (guide == 1) pressEject else if (guide == 2) pressLid else pressMeter
+                    val guideDown = when (guide) { 1 -> pressEject; 2 -> pressLid; 4 -> pressSleep; 5 -> pressSettings; else -> pressMeter }
                     if (guide != 0) {
                         view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
                         scope.launch { guideDown.animateTo(1f, tween(45)) }
@@ -733,12 +780,13 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
                 toTapeFrame(n)
                 val headDrop = (1f - headIn.value) * HEAD_DROP_MM
                 // while a tape flies in from its case, or once it's ejected, the deck is empty
-                if (hideTape || gone > 0f) deck.drawEmpty(n, lamp.value, headDrop, pressEject.value, pressLid.value)
+                val top = TopButtons(pressSleep.value, pressSettings.value, sleepLeft)
+                if (hideTape || gone > 0f) deck.drawEmpty(n, lamp.value, headDrop, pressEject.value, pressLid.value, top)
                 else {
                     deck.drawUnder(n, renderer.opaque, lamp.value, headDrop)
                     renderer.draw(n, pos, dur, now, withBack = false)
                     val (left, right) = Tape.reelAngles(pos, dur)
-                    deck.drawOver(n, lamp.value, left, right, pressEject.value, pressLid.value)
+                    deck.drawOver(n, lamp.value, left, right, pressEject.value, pressLid.value, top)
                 }
                 if (!hideTape && gone > 0f && gone < 1f) {
                     // the ejected tape, over the bare deck
@@ -819,7 +867,7 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
             onWind = { windDir = it },
             onStyle = { keyStyle = keyStyle.next(); ui.edit().putInt("keys", keyStyle.ordinal).apply() },
             onLid = { nextLid() },
-            onMenu = onMenu,
+            onMenu = onSettings,
             turn = Hold.turn.intValue,
         )
 
@@ -832,6 +880,21 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
                 upright = upright,
                 onPick = { i -> lidMenu = false; if (i != lid) chooseLid(i) },
                 onClose = { lidMenu = false },
+            )
+        }
+
+        AnimatedVisibility(sleepMenu, enter = fadeIn(tween(160)), exit = fadeOut(tween(140))) {
+            SleepMenu(
+                sleep, upright,
+                onPick = { picked ->
+                    sleepMenu = false
+                    when (picked) {
+                        is Sleep.Until -> { SleepTimer.start(ctx, picked.minutes); say("Sleep in ${picked.minutes} min") }
+                        Sleep.TrackEnd -> { SleepTimer.atTrackEnd(ctx); say("Sleep after this track") }
+                        Sleep.Off -> if (sleep != Sleep.Off) { SleepTimer.cancel(); say("Sleep timer off") }
+                    }
+                },
+                onClose = { sleepMenu = false },
             )
         }
 

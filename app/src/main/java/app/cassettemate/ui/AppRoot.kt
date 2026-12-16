@@ -19,6 +19,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
@@ -185,7 +186,7 @@ fun AppRoot(watcher: SessionWatcher) {
                 Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (caseCovers && landing == null) 0f else 1f }) {
                     PlayerScreen(
                         state, watcher, library, covered = libOpen || (case != null && landing == null), hideTape = landing != null,
-                        onMenu = { tab = 1 }, onLibrary = { libOpen = true }, onCase = { a -> case = a to null },
+                        onSettings = { tab = 3 }, onLibrary = { libOpen = true }, onCase = { a -> case = a to null },
                         incoming = incoming, libraryGone = !libOpen && !libShowing,
                         onLanded = { if (incoming != null) { incoming = null; OwnPlayer.play(ctx) } },
                     )
@@ -251,6 +252,8 @@ fun AppRoot(watcher: SessionWatcher) {
             }
             return@MaterialTheme
         }
+        // Back goes to the player from these pages, not out of the app
+        BackHandler(enabled = tab != 0) { tab = 0 }
         Column(Modifier.fillMaxSize().background(Bg).safeDrawingPadding().padding(16.dp)) {
             // scrolls sideways when the tabs don't all fit (a squeezed button would wrap letter by letter and grow tall)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -311,7 +314,7 @@ private fun WelcomeScreen(onMusic: () -> Unit, onLookAround: () -> Unit) {
         BigButton("Allow reading music", onMusic)
         Spacer(Modifier.height(4.dp))
         Text("Not sure yet?", color = Accent, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-        Text("The deck opens without either. Both can be set up later: notification access from the keys tray's menu, " +
+        Text("The deck opens without either. Both can be set up later: notification access under Viewer (the cog at the deck's top right, then Viewer), " +
             "and music from the library button.", color = Ink, fontSize = 15.sp)
         BigButton("Look around first", onLookAround)
     }
