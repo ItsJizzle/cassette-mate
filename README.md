@@ -35,7 +35,7 @@ No ads, no analytics, no accounts. The code is public so the APK can be download
 
 **Level meter.** Left and right lamps on screens with room to spare, for music the app plays itself.
 
-![The deck: the green screw opens the library, the red one the track list, the black guide on the left ejects and the one on the right opens the lids menu. Tap to play or pause, double-tap for the next label style, swipe to skip, swipe in from the right for the keys](docs/showcase/02-deck.jpg)
+![The deck: the green screw opens the library, the red one the track list; the black guides hold the moon (sleep timer), the cog (settings), eject and the lids menu. Tap to play or pause, double-tap for the next label style, swipe to skip or rest there to wind, swipe in from the right for the keys](docs/showcase/02-deck.jpg)
 
 ![Eject and load: the tape's top edge tilts up and it slides away, showing the deck underneath](docs/showcase/03-eject.jpg)
 
@@ -73,7 +73,7 @@ under [Troubleshooting](#troubleshooting).
 
 ## Status
 
-The current release is **0.10.0** (see [Releases](https://github.com/ItsJizzle/cassette-mate/releases)).
+The current release is **0.11.0** (see [Releases](https://github.com/ItsJizzle/cassette-mate/releases)).
 
 | Phase | What | State |
 | --- | --- | --- |
@@ -86,6 +86,9 @@ The current release is **0.10.0** (see [Releases](https://github.com/ItsJizzle/c
 | 6 | Made-up cassette fronts for albums with no scan | done (0.6.0) |
 
 **0.6.1 to 0.6.5** added media keys on the deck, a library button, smoother case and tape loading, a more real-looking cassette (paper labels, wound tape, moulded plastic), and a new app icon you can pick from 21 in Settings.
+
+**0.11.0** adds a **sleep timer** and a **Settings** cog to the deck, and lets you hear the tape wind: swipe and hold,
+or hold a side button. See `release-notes/v0.11.0.md`.
 
 **0.10.0** adds audiobooks and podcasts, with a **Books** button and a place kept for each, and turns the screen with a
 phone held upright so Android's swipes work again. See `release-notes/v0.10.0.md`.
@@ -120,8 +123,8 @@ photo-real player lids (Sport ’89 and Metal ’02 made way for them). See `rel
   book, REW and FF (or a swipe, or headphone buttons) move 30 seconds instead of changing track, and STOP keeps the
   place. They're recognised by Android's own mark, `.m4b` files, the genre tag, or an **Audiobooks** or **Podcasts**
   folder; press and hold any spine to file it under Books yourself, or take it out.
-- **Settings:** tap the cog at the deck's top right. The Viewer and Diagnostics tabs are beside it, and Back returns
-  to the deck.
+- **Settings:** tap the cog at the deck's top right. The Viewer and Diagnostics tabs are beside it, and **← Back** at the
+  top left (or Android's back) returns to the deck.
 - **Sleep timer:** tap the moon at the deck's top left and pick 15 to 90 minutes, or the end of this track. The moon
   lights amber with the minutes left, and when they're up whatever's playing is paused (Cassette Mate's own player
   fades out over the last 15 seconds). One slot in the menu is your own: make any time from 1 to 600 minutes, and it

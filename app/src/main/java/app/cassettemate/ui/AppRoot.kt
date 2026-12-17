@@ -25,6 +25,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.ui.platform.testTag
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -255,16 +257,20 @@ fun AppRoot(watcher: SessionWatcher) {
         // Back goes to the player from these pages, not out of the app
         BackHandler(enabled = tab != 0) { tab = 0 }
         Column(Modifier.fillMaxSize().background(Bg).safeDrawingPadding().padding(16.dp)) {
-            // scrolls sideways when the tabs don't all fit (a squeezed button would wrap letter by letter and grow tall)
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                // the way back to the deck, where it stays put however far the tabs have been scrolled
+                if (tab != 0) BackButton { tab = 0 }
+                // scrolls sideways when the tabs don't all fit (a squeezed button would wrap letter by letter and grow tall)
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("CASSETTE MATE", color = Accent, fontWeight = FontWeight.Black, fontSize = 18.sp, letterSpacing = 3.sp)
                 Spacer(Modifier.width(12.dp))
-                TabButton("Player", tab == 0) { tab = 0 }
+                if (tab == 0) TabButton("Player", true) {}   // the welcome page
                 TabButton("Viewer", tab == 1) { tab = 1 }
                 TabButton("Settings", tab == 3) { tab = 3 }
                 TabButton("Diagnostics", tab == 2) { tab = 2 }
                 Spacer(Modifier.width(12.dp))
                 ScreenOnButton()
+                }
             }
             Spacer(Modifier.height(12.dp))
             when (tab) {
@@ -339,6 +345,15 @@ private fun RestrictedSettingsNote() {
             )
         }
     }
+}
+
+/** Out of the menu pages, back to the deck: outlined, so it doesn't read as one more tab. */
+@Composable
+private fun BackButton(onClick: () -> Unit) {
+    Box(
+        Modifier.testTag("menuBack").clip(RoundedCornerShape(10.dp)).border(2.dp, Accent, RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick).padding(horizontal = 18.dp, vertical = 12.dp)
+    ) { Text("← Back", color = Accent, fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 1, softWrap = false) }
 }
 
 @Composable

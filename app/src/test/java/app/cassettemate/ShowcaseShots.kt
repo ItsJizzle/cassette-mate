@@ -486,15 +486,21 @@ class ShowcaseShots {
             notes.forEachIndexed { i, n -> c.drawText(n, tx, ty + 38f + i * 36f, type(Fonts.cond(600), 30f, muted, .01f)) }
         }
         val green = 0xFF4FBF83.toInt()
-        callout(onDeck(4.4f, 4.4f), 60f, 224f, green, "LIBRARY", "The green screw slides", "the rack out", below = false, ring = 30f)
-        callout(onDeck(50f, 12f), 640f, 224f, cream, "LABEL STYLE", "Double-tap the cassette", "for the next one", below = false)
-        callout(onDeck(96f, 4.4f), 1180f, 224f, 0xFFFF6A45.toInt(), "TRACK LIST", "The red screw lists", "the whole tape", below = false, ring = 30f)
+        val violet = 0xFFB58CFF.toInt()
+        val pink = 0xFFFF7FB0.toInt()
+        val sleep = deck.sleepAt!!
+        callout(onDeck(sleep.first, sleep.second), 30f, 224f, violet, "SLEEP TIMER", "The moon pauses the", "music for you", below = false, ring = 30f)
+        callout(onDeck(4.4f, 4.4f), 350f, 224f, green, "LIBRARY", "The green screw slides", "the rack out", below = false, ring = 30f)
+        callout(onDeck(50f, 12f), 670f, 224f, cream, "LABEL STYLE", "Double-tap the cassette", "for the next one", below = false)
+        callout(onDeck(96f, 4.4f), 990f, 224f, 0xFFFF6A45.toInt(), "TRACK LIST", "The red screw lists", "the whole tape", below = false, ring = 30f)
+        val cog = deck.settingsAt!!
+        callout(onDeck(cog.first, cog.second), 1300f, 224f, pink, "SETTINGS", "The cog opens them,", "Back returns", below = false, ring = 30f)
         val eject = deck.ejectAt!!
         callout(onDeck(eject.first, eject.second), 40f, 1128f, amber, "EJECT", "The left guide lifts the", "tape out, opens the rack", below = true, ring = 30f)
         callout(onDeck(40f, 29f), 350f, 1128f, orange, "PLAY / PAUSE", "Tap the cassette", below = true)
-        callout(onDeck(68f, 51.5f), 640f, 1128f, teal, "SKIP", "Swipe right for next,", "left for the one before", below = true)
+        callout(onDeck(68f, 51.5f), 640f, 1128f, teal, "SKIP & WIND", "Swipe to skip, rest your", "finger there to wind", below = true)
         val lid = deck.lidAt!!
-        callout(onDeck(lid.first, lid.second), 1260f, 1128f, 0xFF5B9BE6.toInt(), "LIDS", "The right guide steps", "through the player lids", below = true, ring = 30f)
+        callout(onDeck(lid.first, lid.second), 1260f, 1128f, 0xFF5B9BE6.toInt(), "LIDS", "The right guide opens", "the player lids", below = true, ring = 30f)
         callout((x + w - 40f) to (y + w * sh / sw / 2), 990f, 1128f, cream, "KEYS TRAY", "Swipe in from the right", "for the piano keys", below = true)
     }
 

@@ -110,7 +110,7 @@ internal fun SettingsScreen(library: Library) {
         item { Heading("Winding sound") }
         item {
             Card {
-                Text("Holding REW or FF plays the sped-up chatter of a tape wound past the head. Music played by Cassette Mate " +
+                Text("Winding (REW or FF held, a swipe held, or a side button held) plays the sped-up chatter of a tape going past the head. Music played by Cassette Mate " +
                     "is heard itself, backwards when rewinding; another app's is paused while you hold, with a stand-in chatter.",
                     color = Dim, fontSize = 14.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
