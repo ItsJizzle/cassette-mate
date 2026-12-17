@@ -120,7 +120,7 @@ private const val HEAD_DROP_MM = 7f
 private const val HEAD_PAUSED = .62f
 /** A single tap waits this long in case it's the start of a double-tap. */
 private const val TAP_WAIT = 260L
-private const val SWIPE_HOLD_MS = 350L   // a swipe held this long winds the tape instead of skipping
+private const val SWIPE_HOLD_MS = 350L   // a swipe whose finger then rests this long winds the tape instead of skipping
 /** Winding speed with FF/REW held, times normal speed. */
 /** The lid's swing: open is 104° towards you (past flat, out of the way), shutting has a small slam. */
 /** The label on the cassette, in millimetres: a long press on it opens the art full screen. */
@@ -792,20 +792,23 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
                         val ch = ev.changes.firstOrNull { it.id == d.id } ?: break
                         last = ch.position
                         if (!ch.pressed) break
-                        // a swipe across the cassette, with the finger left down: wind the tape until it lifts
+                        // a swipe across the cassette, with the finger then resting where it got to: wind the tape until it
+                        // lifts. Only a resting finger counts, so a slow swipe is still a swipe
                         fun way() = skipSwipeNow(d.position, last.x - d.position.x, last.y - d.position.y)
                         val dir = if (guide == 0) way() else 0
-                        if (dir == 0) continue
-                        val moved = withTimeoutOrNull(SWIPE_HOLD_MS) {
-                            while (true) {
-                                val c = awaitPointerEvent().changes.firstOrNull { it.id == d.id }
-                                if (c != null) last = c.position
-                                if (c == null || !c.pressed) { ended = true; break }
-                                if (way() != dir) break
-                            }
-                            true
+                        var resting = false
+                        while (!resting && !ended && dir != 0 && way() == dir) {
+                            val rest = last
+                            resting = withTimeoutOrNull(SWIPE_HOLD_MS) {
+                                while (true) {
+                                    val c = awaitPointerEvent().changes.firstOrNull { it.id == d.id }
+                                    if (c != null) last = c.position
+                                    if (c == null || !c.pressed) { ended = true; break }
+                                    if ((last - rest).getDistance() > 10 * u) break
+                                }
+                            } == null
                         }
-                        if (moved == null) {
+                        if (resting) {
                             windNow(dir)
                             try {
                                 while (true) {
