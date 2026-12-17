@@ -223,11 +223,8 @@ class DeckRenderer(private val vw: Float, private val vh: Float, private val pxP
     private val topRight by lazy { topPath(-1f) }
     private val cog by lazy { cogSign() }
     private val moon by lazy { moonSign() }
-    // the top buttons' signs are filled with paint, so they're found at a glance; the moon lights amber while a timer runs
-    private val signPaint = fill(rgba(226, 219, 202, .88f))
-    private val signLit = fill(hex("#ffb52e"))
-    private val signShade = fill(black(.7f))
     private val leftText = Paint(TEXT_FLAGS).apply { typeface = Fonts.cond(700); textAlign = Paint.Align.CENTER; color = hex("#ffb52e") }
+    private val litFloor = fill(hex("#ffb52e"))   // the moon's sign while a sleep timer runs
     private val ejectGlyph by lazy { ejectSign() }
     private val lidGlyph by lazy { lidSign() }
     private val pressShade = fill(black(1f))
@@ -237,38 +234,23 @@ class DeckRenderer(private val vw: Float, private val vh: Float, private val pxP
     private val glyphFloor = fill(hex("#1c1b1a"))
 
     /**
-     * The signs on the two guides (eject on the left, lids on the right), pressed into them, and the guides' feel under
-     * a finger: [ejectDown] and [lidDown] are how far each is pushed in, 0 to 1. Drawn over the deck each frame.
+     * The signs pressed into the four blocks (sleep and settings on top, eject and lids below), and their feel under a
+     * finger: [ejectDown], [lidDown] and [top] are how far each is pushed in, 0 to 1. Drawn over the deck each frame.
      */
     fun drawGuides(c: Canvas, ejectDown: Float, lidDown: Float, top: TopButtons = TopButtons.IDLE) {
-        sleepAt?.let { (x, y) -> sleepSign(c, x, y, top) }
-        settingsAt?.let { (x, y) ->
-            pushIn(c, topRight, top.settingsDown)
-            paintSign(c, cog, x, y, top.settingsDown, signPaint, 2.1f)
-        }
         val k = (side * FURNITURE_IN).coerceAtMost(2.3f) / 2.3f
+        sleepAt?.let { (x, y) -> sleepSign(c, x, y, k, top) }
+        settingsAt?.let { (x, y) -> guideSign(c, topRight, x, y, k, cog, top.settingsDown) }
         ejectAt?.let { (x, y) -> guideSign(c, guideLeft, x, y, k, ejectGlyph, ejectDown) }
         lidAt?.let { (x, y) -> guideSign(c, guideRight, x, y, k, lidGlyph, lidDown) }
     }
 
-    /** The moon, and under it what's left while a timer's running. */
-    private fun sleepSign(c: Canvas, x: Float, y: Float, top: TopButtons) {
-        pushIn(c, topLeft, top.sleepDown)
-        val left = top.sleepLeft
-        if (left == null) return paintSign(c, moon, x, y, top.sleepDown, signPaint, 2.1f)
-        paintSign(c, moon, x, y - 1.7f, top.sleepDown, signLit, 1.7f)
-        leftText.textSize = 2.7f
-        c.drawText(left, x, y + 3.4f, leftText)
-    }
-
-    private fun paintSign(c: Canvas, sign: Path, x: Float, y: Float, down: Float, paint: Paint, size: Float) {
-        val d = down.coerceIn(0f, 1f)
-        c.at(x + .1f * d, y + .14f * d) {
-            val k = size * (side * FURNITURE_IN / 2.4f).coerceAtMost(1f)
-            scale(k, k)
-            at(.08f, .1f) { drawPath(sign, signShade) }
-            drawPath(sign, paint)
-        }
+    /** The moon; while a timer's running it's lit, with what's left under it. */
+    private fun sleepSign(c: Canvas, x: Float, y: Float, k: Float, top: TopButtons) {
+        val left = top.sleepLeft ?: return guideSign(c, topLeft, x, y, k, moon, top.sleepDown)
+        guideSign(c, topLeft, x, y - 1.3f, k, moon, top.sleepDown, litFloor)
+        leftText.textSize = 2.3f
+        c.drawText(left, x, y + 2.7f, leftText)
     }
 
     /** Pushed in: darker, and the lit lip on its edge gone. */
@@ -279,25 +261,27 @@ class DeckRenderer(private val vw: Float, private val vh: Float, private val pxP
         pressEdge.alpha = (d * 190).toInt(); c.drawPath(block, pressEdge)
     }
 
+    // the same size as the eject and lid signs: about 1.5 across before guideSign's scale
     private fun cogSign() = Path().apply {
         val teeth = 8
         for (i in 0 until teeth * 4) {
             // a tooth is two points out and two in
-            val r = if (i % 4 < 2) 1f else .74f
+            val r = if (i % 4 < 2) .84f else .62f
             val a = (i - .5f) / (teeth * 4) * 2 * Math.PI.toFloat()
             val px = r * kotlin.math.cos(a); val py = r * kotlin.math.sin(a)
             if (i == 0) moveTo(px, py) else lineTo(px, py)
         }
         close()
-        addCircle(0f, 0f, .34f, Path.Direction.CCW)
+        addCircle(0f, 0f, .28f, Path.Direction.CCW)
         fillType = Path.FillType.EVEN_ODD
     }
 
-    private fun moonSign() = Path().apply { addCircle(0f, 0f, .95f, Path.Direction.CW) }.apply {
-        op(Path().apply { addCircle(.48f, -.34f, .8f, Path.Direction.CW) }, Path.Op.DIFFERENCE)
+    private fun moonSign() = Path().apply { addCircle(0f, 0f, .84f, Path.Direction.CW) }.apply {
+        op(Path().apply { addCircle(.43f, -.3f, .7f, Path.Direction.CW) }, Path.Op.DIFFERENCE)
+        offset(.08f, -.05f)
     }
 
-    private fun guideSign(c: Canvas, block: Path, x: Float, y: Float, k: Float, sign: Path, down: Float) {
+    private fun guideSign(c: Canvas, block: Path, x: Float, y: Float, k: Float, sign: Path, down: Float, floor: Paint = glyphFloor) {
         val d = down.coerceIn(0f, 1f)
         pushIn(c, block, d)
         c.at(x + .1f * d, y + .14f * d) {
@@ -305,7 +289,7 @@ class DeckRenderer(private val vw: Float, private val vh: Float, private val pxP
             at(.06f, .08f) { drawPath(sign, glyphLip) }
             drawPath(sign, glyphRecess)
             val keep = save(); clipPath(sign)
-            at(.1f, .11f) { drawPath(sign, glyphFloor) }
+            at(.1f, .11f) { drawPath(sign, floor) }
             restoreToCount(keep)
         }
     }

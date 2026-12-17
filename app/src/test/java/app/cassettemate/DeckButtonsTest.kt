@@ -157,6 +157,30 @@ class DeckButtonsTest {
         SleepTimer.start(ctx, 45); settle(); save("upright-armed")
     }
 
+    @Test fun aTimeOfYourOwnIsMadeAndKept() {
+        show()
+        tap(onScreen(deck().sleepAt!!))
+        rule.onNodeWithText("my own time").performClick(); settle()
+        rule.onNodeWithTag("sleepPicker", useUnmergedTree = true).assertExists(); save("picker")
+        rule.onNodeWithText("+1").performClick(); rule.onNodeWithText("+1").performClick(); settle()
+        rule.onNodeWithText("Start").performClick(); settle()
+        assertEquals(22, (SleepTimer.state.value as Sleep.Until).minutes)
+        assertEquals(22, SleepTimer.custom(ctx))
+        rule.onNodeWithTag("sleepMenu").assertDoesNotExist()
+
+        // next time it's a choice like the others, one tap; and it can be changed
+        SleepTimer.cancel(); Thread.sleep(700); settle()
+        tap(onScreen(deck().sleepAt!!)); save("menu-own")
+        rule.onNodeWithText("22").performClick(); settle()
+        assertEquals(22, (SleepTimer.state.value as Sleep.Until).minutes)
+        Thread.sleep(700); settle()
+        tap(onScreen(deck().sleepAt!!))
+        rule.onNodeWithTag("sleepChange").performClick(); settle()
+        rule.onNodeWithText("−10").performClick(); settle()
+        rule.onNodeWithText("Start").performClick(); settle()
+        assertEquals(12, SleepTimer.custom(ctx))
+    }
+
     @Test fun theTimersSums() {
         assertEquals(30, minutesLeft(1_800_000, 0)); assertEquals(1, minutesLeft(1_800_000, 1_799_999)); assertEquals(0, minutesLeft(1_800_000, 1_800_000))
         assertEquals(1f, sleepVolume(SLEEP_FADE_MS * 3), 0f); assertEquals(.5f, sleepVolume(SLEEP_FADE_MS / 2), .001f); assertEquals(0f, sleepVolume(-100), 0f)

@@ -41,6 +41,15 @@ fun sleepVolume(left: Long): Float = (left.toFloat() / SLEEP_FADE_MS).coerceIn(0
  */
 object SleepTimer {
     val MINUTES = listOf(15, 30, 45, 60, 90)
+    /** The range a time of your own can be, in minutes. */
+    val CUSTOM = 1..600
+
+    private const val KEY_CUSTOM = "sleepCustom"
+
+    /** The listener's own time, the menu's custom slot; null until they've made one. */
+    fun custom(ctx: Context): Int? = prefs(ctx).getInt(KEY_CUSTOM, 0).takeIf { it in CUSTOM }
+    fun setCustom(ctx: Context, minutes: Int) = prefs(ctx).edit().putInt(KEY_CUSTOM, minutes.coerceIn(CUSTOM)).apply()
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("ui", Context.MODE_PRIVATE)
 
     private val _state = MutableStateFlow<Sleep>(Sleep.Off)
     val state: StateFlow<Sleep> = _state

@@ -5,6 +5,10 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Shader
+import android.os.Handler
+import android.os.Looper
+import app.cassettemate.playback.KEY_HOLD_MS
+import app.cassettemate.playback.windKey
 import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import androidx.compose.animation.core.Animatable
@@ -44,6 +48,50 @@ object MediaKeys {
 
     private val flow = MutableSharedFlow<Press>(extraBufferCapacity = 16)
     val presses: SharedFlow<Press> = flow
+
+    /** The deck on screen, for next and previous to work: it can skip, and wind while one is held. */
+    interface Deck {
+        val ready: Boolean
+        fun skip(dir: Int)
+        /** 1 winds forwards, -1 back, 0 lets go. */
+        fun wind(dir: Int)
+    }
+
+    var deck: Deck? = null
+        set(d) { if (d == null) letGo(); field = d }
+
+    private val handler by lazy { Handler(Looper.getMainLooper()) }
+    private var held = 0            // the next or previous key that's down, or 0
+    private var winding = false
+    private var begin: Runnable? = null
+
+    /**
+     * Next and previous, with the deck on screen: a press skips (as it comes up), held they wind the tape. True when
+     * the key is dealt with, so it mustn't go on to the player, which would skip as it goes down.
+     */
+    fun hold(e: KeyEvent): Boolean {
+        val dir = windKey(e.keyCode)
+        if (dir == 0) return false
+        if (e.action == KeyEvent.ACTION_DOWN) {
+            if (e.repeatCount > 0) return held == e.keyCode
+            letGo()
+            val d = deck?.takeIf { it.ready } ?: return false
+            held = e.keyCode
+            begin = Runnable { winding = true; d.wind(dir) }.also { handler.postDelayed(it, KEY_HOLD_MS) }
+            return true
+        }
+        if (held != e.keyCode) return false
+        if (!winding && !e.isCanceled) deck?.skip(dir)
+        letGo()
+        return true
+    }
+
+    /** Stops waiting for, or following, a held key (the app left the screen: its release may never come). */
+    fun letGo() {
+        begin?.let { handler.removeCallbacks(it) }; begin = null
+        held = 0
+        if (winding) { winding = false; deck?.wind(0) }
+    }
 
     /** Called for every key the activity sees; never consumes it. */
     fun see(e: KeyEvent) {

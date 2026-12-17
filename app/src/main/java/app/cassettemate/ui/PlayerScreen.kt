@@ -6,13 +6,13 @@ import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.systemGestureExclusion
-import android.content.ContentUris
 import android.content.Context
-import android.provider.MediaStore
 import app.cassettemate.cassette.TopButtons
 import app.cassettemate.playback.CueSound
 import app.cassettemate.playback.Sleep
 import app.cassettemate.playback.SleepTimer
+import app.cassettemate.playback.WIND_X
+import app.cassettemate.playback.trackUri
 import android.media.session.PlaybackState
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
@@ -120,8 +120,8 @@ private const val HEAD_DROP_MM = 7f
 private const val HEAD_PAUSED = .62f
 /** A single tap waits this long in case it's the start of a double-tap. */
 private const val TAP_WAIT = 260L
+private const val SWIPE_HOLD_MS = 350L   // a swipe held this long winds the tape instead of skipping
 /** Winding speed with FF/REW held, times normal speed. */
-private const val WIND_X = 16f
 /** The lid's swing: open is 104° towards you (past flat, out of the way), shutting has a small slam. */
 /** The label on the cassette, in millimetres: a long press on it opens the art full screen. */
 private val LABEL_RECT = android.graphics.RectF(7f, 6.5f, 7f + 86.4f, 6.5f + 41.1f)
@@ -366,9 +366,7 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
                 if (now != null && ui.getBoolean("windSound", true)) {
                     // the player goes quiet while the tape's wound against the head, then carries on from where it got to
                     if (now.isPlaying || windPaused == now.pkg) { windPaused = now.pkg; watcher.send(now.pkg, Transport.PAUSE) }
-                    val track = if (now.own) now.mediaId?.toLongOrNull() else null
-                    cue = CueSound(ctx, track?.let { ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, it) },
-                        backwards = windDir < 0) { windAt.get() }
+                    cue = CueSound(ctx, if (now.own) trackUri(now.mediaId) else null, backwards = windDir < 0) { windAt.get() }
                 }
                 try {
                 var last = withFrameMillis { it }
@@ -672,10 +670,26 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
             tapJob = scope.launch { delay(TAP_WAIT); togglePlay() }
         }
 
+        /** Which way a swipe on the cassette goes: 1 right (next), -1 left (the one before), 0 if it isn't one. */
+        fun skipSwipe(start: Offset, dx: Float, dy: Float): Int {
+            val adx = abs(dx); val ady = abs(dy)
+            if (incoming != null || ejectJob?.isActive == true || !onTape(toTape(start)) || adx <= 90 * u) return 0
+            val across = if (!upright) {
+                // not the swipe that pulls the keys out of the right edge, nor one that puts them away
+                val frame = max(150 * u, (wPx - Tape.W * s) / 2 + 40 * u)
+                !keysOpen && adx > ady * 1.2f && !(start.x > wPx - frame && dx < 0)
+            } else adx > ady * 1.4f && start.x > 28 * u && start.x < wPx - 28 * u
+            return if (across) (if (dx > 0) 1 else -1) else 0
+        }
+        /** The same swipe, held: the tape winds that way until the finger lifts. */
+        fun windSwipe(dir: Int) {
+            if (dir != 0) { haptic.performHapticFeedback(HapticFeedbackType.LongPress); say(if (dir > 0) "▶▶" else "◀◀") }
+            windDir = dir
+        }
+
         fun swipe(start: Offset, dx: Float, dy: Float) {
             if (incoming != null || ejectJob?.isActive == true) return
             val adx = abs(dx); val ady = abs(dy)
-            val tape = onTape(toTape(start))
             if (!upright) {
                 // landscape: keys out of the right edge; swipe the cassette itself to change track. The right side frame
                 // (the deck beside the cassette, plus a little of the shell's edge) pulls the keys out, so a swipe needn't
@@ -684,14 +698,16 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
                 val frame = max(150 * u, (wPx - Tape.W * s) / 2 + 40 * u)
                 if (!(adx > 45 * u && adx > ady * 1.2f)) return
                 if (keysOpen) { if (dx > 0) keysOpen = false; return }
+                val dir = skipSwipe(start, dx, dy)
                 when {
                     start.x > wPx - frame && dx < 0 -> keysOpen = true
-                    tape && adx > 90 * u -> skip(if (dx > 0) 1 else -1)
+                    dir != 0 -> skip(dir)
                 }
                 return
             }
+            val dir = skipSwipe(start, dx, dy)
             when {
-                adx > 90 * u && adx > ady * 1.4f && start.x > 28 * u && start.x < wPx - 28 * u && tape -> skip(if (dx > 0) 1 else -1)
+                dir != 0 -> skip(dir)
                 dy > 90 * u && ady > adx && start.y > 40 * u -> keysOpen = true
                 dy < -90 * u && ady > adx && keysOpen -> keysOpen = false
             }
@@ -722,6 +738,23 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
         val tapNow by rememberUpdatedState<(Offset) -> Unit> { tapAt(it) }
         val guideNow by rememberUpdatedState<(Offset) -> Int> { guideAt(it) }
         val swipeNow by rememberUpdatedState<(Offset, Float, Float) -> Unit> { a, b, c -> swipe(a, b, c) }
+        val skipSwipeNow by rememberUpdatedState<(Offset, Float, Float) -> Int> { a, b, c -> skipSwipe(a, b, c) }
+        val windNow by rememberUpdatedState<(Int) -> Unit> { windSwipe(it) }
+
+        // next and previous on the player or headphones: skip, or wind while held (see MediaKeys)
+        val sideKeys by rememberUpdatedState(object : MediaKeys.Deck {
+            override val ready get() = live() != null
+            override fun skip(dir: Int) { live()?.let { watcher.send(it.pkg, if (dir > 0) Transport.NEXT else Transport.PREVIOUS) } }
+            override fun wind(dir: Int) { windDir = dir }
+        })
+        DisposableEffect(Unit) {
+            MediaKeys.deck = object : MediaKeys.Deck {
+                override val ready get() = sideKeys.ready
+                override fun skip(dir: Int) = sideKeys.skip(dir)
+                override fun wind(dir: Int) = sideKeys.wind(dir)
+            }
+            onDispose { MediaKeys.deck = null }
+        }
 
         Canvas(
             Modifier.fillMaxSize().pointerInput(upright, wPx, hPx) {
@@ -759,6 +792,30 @@ fun PlayerScreen(state: ViewerState, watcher: SessionWatcher, library: Library, 
                         val ch = ev.changes.firstOrNull { it.id == d.id } ?: break
                         last = ch.position
                         if (!ch.pressed) break
+                        // a swipe across the cassette, with the finger left down: wind the tape until it lifts
+                        fun way() = skipSwipeNow(d.position, last.x - d.position.x, last.y - d.position.y)
+                        val dir = if (guide == 0) way() else 0
+                        if (dir == 0) continue
+                        val moved = withTimeoutOrNull(SWIPE_HOLD_MS) {
+                            while (true) {
+                                val c = awaitPointerEvent().changes.firstOrNull { it.id == d.id }
+                                if (c != null) last = c.position
+                                if (c == null || !c.pressed) { ended = true; break }
+                                if (way() != dir) break
+                            }
+                            true
+                        }
+                        if (moved == null) {
+                            windNow(dir)
+                            try {
+                                while (true) {
+                                    val w = awaitPointerEvent()
+                                    w.changes.forEach { it.consume() }
+                                    if (w.changes.firstOrNull { it.id == d.id }?.pressed != true) break
+                                }
+                            } finally { windNow(0) }
+                            return@awaitEachGesture
+                        }
                     }
                     val dx = last.x - d.position.x; val dy = last.y - d.position.y
                     if (guide != 0) {

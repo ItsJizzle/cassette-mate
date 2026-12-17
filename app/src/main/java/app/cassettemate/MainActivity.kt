@@ -108,6 +108,7 @@ class MainActivity : ComponentActivity() {
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         if (app.cassettemate.ui.Volume.key(this, event)) return true
         app.cassettemate.ui.MediaKeys.see(event)
+        if (app.cassettemate.ui.MediaKeys.hold(event)) return true   // next / previous: the deck skips or winds
         return super.dispatchKeyEvent(event)
     }
 
@@ -174,6 +175,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        app.cassettemate.ui.MediaKeys.letGo()
         watcher.stop()
         app.cassettemate.ui.Hold.stop()
         getSystemService(android.hardware.display.DisplayManager::class.java).unregisterDisplayListener(screenTurned)

@@ -108,7 +108,10 @@ photo-real player lids (Sport ’89 and Metal ’02 made way for them). See `rel
   way you're holding the player, from the bottom when upright and from the left on its side. Tap a spine and
   its case slides out; tap the case, or a track on its insert, to load the tape and play.
 - **On the cassette:** tap to play or pause, swipe right for the next track or left for the one before, double-tap for the next label
-  style. The red screw at the top right opens the track list.
+  style. The red screw at the top right opens the track list. Swipe and keep your finger down to wind the tape that way
+  until you lift it.
+- **Side buttons:** with the deck on screen, press next or previous to skip and hold to wind. With the screen off or
+  another app in front they skip as usual.
 - **Eject:** tap the black guide on the deck's left (the eject sign is pressed into it, and it clicks like a key; or EJECT in the keys tray). The tape's top edge tilts up,
   it slides out, and the library comes out. Close it without picking and the tape goes back in.
 - **Tapes and mixtapes:** tap one and it slides down into the deck, its top edge presses home, and it plays.
@@ -121,10 +124,11 @@ photo-real player lids (Sport ’89 and Metal ’02 made way for them). See `rel
   to the deck.
 - **Sleep timer:** tap the moon at the deck's top left and pick 15 to 90 minutes, or the end of this track. The moon
   lights amber with the minutes left, and when they're up whatever's playing is paused (Cassette Mate's own player
-  fades out over the last 15 seconds).
+  fades out over the last 15 seconds). One slot in the menu is your own: make any time from 1 to 600 minutes, and it
+  stays there for next time.
 - **Keys tray:** swipe in from the right side of the deck (held upright: swipe down from the top). Hold REW or FF to
-  wind, with the sped-up chatter of a tape going past the head: your own music when Cassette Mate is playing it
-  (backwards on REW), a stand-in chatter over another app, which is paused while you hold. Settings can switch the
+  wind. Winding, however you do it, sounds like a tape going past the head: your own music when Cassette Mate is playing
+  it (backwards on REW), a stand-in chatter over another app, which is paused while you hold. Settings can switch the
   sound off. The tray's `⋯` button also opens Settings.
 - **Player lids:** tap the black guide on the deck's right (it has a little lid sign pressed into it) and the lids come up
   as a grid, each drawn over your own deck and tape, with the one on marked. Tap one to fit it; it drops in and swings
